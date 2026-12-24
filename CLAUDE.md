@@ -102,6 +102,7 @@ in a test process: [`docs/app-unit-tests.md`](docs/app-unit-tests.md)): `//submo
 `//Telegram:WidgetExtensionTests`,
 `//submodules/TelegramUI/Components/Chat/EditableTokenListNode:EditableTokenListNodeTests`,
 `//submodules/PeerAvatarGalleryUI:PeerAvatarGalleryUITests`, `//submodules/GalleryUI:GalleryUITests`,
+`//submodules/SaveToCameraRoll:SaveToCameraRollTests`,
 `//submodules/MediaPlayer:UniversalMediaPlayerTests`,
 `//submodules/UndoUI:UndoUITests`, `//submodules/SearchBarNode:SearchBarNodeTests`,
 `//submodules/AttachmentUI:AttachmentUITests`,

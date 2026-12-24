@@ -146,6 +146,8 @@ public final class EngineMediaResource: Equatable {
         }
     }
 
+    public typealias PlaintextLease = MediaBoxPlaintextLease
+
     public final class ResourceData {
         public let storagePath: String
         public let availableSize: Int64
@@ -178,7 +180,7 @@ public final class EngineMediaResource: Equatable {
             return self.mediaResourceData.reader()
         }
 
-        public func lease(fileName: String) -> MediaBoxPlaintextLease? {
+        public func lease(fileName: String) -> PlaintextLease? {
             return self.mediaResourceData.lease(fileName: fileName)
         }
 

@@ -152,6 +152,10 @@ public enum LegacyICloudFilePickerMode {
 }
 
 public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudFilePickerMode = .default, hasMultiselection: Bool = false, url: URL? = nil, documentTypes: [String] = ["public.item"], forceDarkTheme: Bool = false, dismissed: @escaping () -> Void = {}, completion: @escaping ([URL]) -> Void) -> ViewController {
+    return legacyICloudFilePicker(theme: theme, mode: mode, hasMultiselection: hasMultiselection, urls: url.map { [$0] } ?? [], documentTypes: documentTypes, forceDarkTheme: forceDarkTheme, dismissed: dismissed, completion: completion)
+}
+
+func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudFilePickerMode, hasMultiselection: Bool = false, urls: [URL], documentTypes: [String] = ["public.item"], forceDarkTheme: Bool = false, dismissed: @escaping () -> Void = {}, completion: @escaping ([URL]) -> Void) -> ViewController {
     var dismissImpl: (() -> Void)?
     let legacyController = LegacyICloudFileController(presentation: .modal(animateIn: true), theme: theme, completion: { urls in
         dismissImpl?()
@@ -160,8 +164,8 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
     legacyController.statusBar.statusBarStyle = .Black
     
     let controller: DocumentPickerViewController
-    if case .export = mode, let url {
-        controller = DocumentPickerViewController(forExporting: [url], asCopy: true)
+    if case .export = mode, !urls.isEmpty {
+        controller = DocumentPickerViewController(forExporting: urls, asCopy: true)
     } else {
         // The old `documentTypes:` initializer took raw UTI strings, so identifiers the system does
         // not know (e.g. "org.xiph.flac", which the app does not declare) must not be dropped --
