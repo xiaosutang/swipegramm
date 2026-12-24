@@ -275,6 +275,12 @@ beside its scrubber. Secret media (view-once and timer media, which `SecretMedia
 native picture-in-picture for it, which closes the other ways in (the swipe that dismisses into PiP, ⌘P, a caption
 link, automatic PiP on leaving the app).
 
+`//submodules/SaveToCameraRoll:SaveToCameraRollTests` checks that only the first complete resource starts an import
+and only a successful PhotoKit transaction with a creation request reports a save. An empty change block can succeed
+without adding an asset. The tests supply the change and completion callbacks so they need no Photos permission.
+They cover cancellation before and after submission and partial failures in sequential and concurrent batches.
+Only rejected videos remain available for Save to Files, in selection order.
+
 `//submodules/TelegramUI/Components/Chat/ChatSendStarsScreen:ChatSendStarsScreenTests` covers the paid-reaction sheet's
 "Top Senders" (`ChatSendStarsTopPeers.swift`): the message's top reactors, most Stars first, with the account's own entry
 merged in and only then cut to three (`chatSendStarsLeaderboard`, the view's merge). Cutting before the merge lost a row

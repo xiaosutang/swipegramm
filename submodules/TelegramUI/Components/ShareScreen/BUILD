@@ -32,6 +32,7 @@ swift_library(
         "//submodules/PresentationDataUtils",
         "//submodules/ShareController",
         "//submodules/SaveToCameraRoll",
+        "//submodules/LegacyMediaPickerUI",
         "//submodules/ChatListUI",
         "//submodules/AvatarNode",
         "//submodules/CheckNode",

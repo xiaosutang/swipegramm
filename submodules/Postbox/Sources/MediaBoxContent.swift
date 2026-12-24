@@ -318,6 +318,28 @@ public final class MediaBoxPlaintextLease {
         return URL(fileURLWithPath: self.path)
     }
 
+    /// Reserve the name a lease will use when several files are exported together.
+    public static func uniqueFileName(_ fileName: String, usedNames: inout Set<String>) -> String {
+        let name = MediaBoxPlaintextLeaseStore.safeFileName(fileName) as NSString
+        var stem = name.deletingPathExtension
+        let ext = name.pathExtension.isEmpty ? "" : "." + name.pathExtension
+        var index = 1
+        while true {
+            let suffix = index == 1 ? "" : " (\(index))"
+            // Leave room for the suffix before the store applies its length limit again.
+            let maxStemBytes = MediaBoxPlaintextLeaseStore.fileNameByteLimit - suffix.utf8.count - ext.utf8.count
+            while !stem.isEmpty && stem.utf8.count > maxStemBytes {
+                stem.removeLast()
+            }
+            let base = stem.isEmpty ? "file" : stem
+            let candidate = base.utf8.count <= maxStemBytes ? base + suffix + ext : base + suffix
+            if usedNames.insert(candidate.lowercased()).inserted {
+                return candidate
+            }
+            index += 1
+        }
+    }
+
     public func release() {
         self.lock.lock()
         let shouldRelease = !self.released
@@ -394,7 +416,9 @@ public final class MediaBoxPlaintextLeaseStore {
         return errno == EEXIST
     }
 
-    private static func safeFileName(_ fileName: String) -> String {
+    fileprivate static let fileNameByteLimit = 200
+
+    fileprivate static func safeFileName(_ fileName: String) -> String {
         var name = (fileName as NSString).lastPathComponent
         name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -404,7 +428,7 @@ public final class MediaBoxPlaintextLeaseStore {
         if name.hasPrefix(".") {
             name = "_" + name.dropFirst()
         }
-        if name.utf8.count > 200 {
+        if name.utf8.count > self.fileNameByteLimit {
             let ext = (name as NSString).pathExtension
             let base = String((name as NSString).deletingPathExtension.prefix(120))
             name = ext.isEmpty ? base : base + "." + ext

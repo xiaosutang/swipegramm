@@ -27,6 +27,7 @@ swift_library(
         "//submodules/TelegramUI/Components/MoreHeaderButton",
         "//submodules/TelegramUI/Components/MediaEditorScreen",
         "//submodules/SaveToCameraRoll",
+        "//submodules/LegacyMediaPickerUI",
         "//submodules/OpenInExternalAppUI",
         "//submodules/TelegramUI/Components/SaveProgressScreen",
     ],
