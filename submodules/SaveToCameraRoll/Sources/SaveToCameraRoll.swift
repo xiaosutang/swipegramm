@@ -108,6 +108,9 @@ public enum SaveToCameraRollError {
 // an unsupported reference) must not complete the save signal successfully.
 func cameraRollResource(_ source: Signal<(FetchMediaDataState, Bool), NoError>) -> Signal<(FetchMediaDataState, Bool), SaveToCameraRollError> {
     return source
+    // Status and data arrive on different queues. Serialize them before take forwards
+    // the file and completes, or a racing progress update can cancel the import.
+    |> deliverOnMainQueue
     |> castError(SaveToCameraRollError.self)
     |> then(.fail(.failed()))
     |> take(until: { state, _ in
@@ -132,15 +135,8 @@ private func cameraRollAccess(context: AccountContext) -> Signal<Bool, NoError> 
 
 func cameraRollVideoName(_ name: String?, usedNames: inout Set<String>) -> String {
     let original = ((name ?? "") as NSString).lastPathComponent as NSString
-    let base = original.pathExtension.isEmpty ? "video" : original.deletingPathExtension
-    let ext = original.pathExtension.isEmpty ? "mp4" : original.pathExtension
-    var candidate = "\(base).\(ext)"
-    var index = 1
-    while !usedNames.insert(candidate.lowercased()).inserted {
-        index += 1
-        candidate = "\(base) (\(index)).\(ext)"
-    }
-    return candidate
+    let fileName = original.pathExtension.isEmpty ? "video.mp4" : original as String
+    return EngineMediaResource.PlaintextLease.uniqueFileName(fileName, usedNames: &usedNames)
 }
 
 /// Ask for access only when the first file is ready. All items in this save share the answer.

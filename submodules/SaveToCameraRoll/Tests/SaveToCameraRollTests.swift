@@ -99,6 +99,65 @@ final class SaveToCameraRollTests: XCTestCase {
         XCTAssertEqual(files, 1)
     }
 
+    func testConcurrentProgressCannotReplaceTheCompleteFile() throws {
+        let file = EngineMediaResource.ResourceData(path: "video.mp4", availableSize: 2, isComplete: true)
+        var input: Subscriber<(FetchMediaDataState, Bool), NoError>?
+        let source = Signal<(FetchMediaDataState, Bool), NoError> { subscriber in
+            input = subscriber
+            return EmptyDisposable
+        }
+        var completed = false
+        let disposable = cameraRollResource(source).start(next: { state, _ in
+            guard case .data = state, let input else {
+                return XCTFail("Progress after the file would cancel the pending import")
+            }
+            // Force the status callback to run while take(until:) is forwarding the file.
+            let sent = DispatchSemaphore(value: 0)
+            Queue.concurrentDefaultQueue().async {
+                input.putNext((.progress(1.0), false))
+                sent.signal()
+            }
+            XCTAssertEqual(sent.wait(timeout: .now() + 2.0), .success)
+        }, error: { _ in
+            XCTFail("The resource was complete")
+        }, completed: {
+            completed = true
+        })
+        defer { disposable.dispose() }
+        try XCTUnwrap(input).putNext((.data(file), false))
+        XCTAssertTrue(completed)
+    }
+
+    func testExportNamesStayUniqueAfterLeasing() throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let data = EngineMediaResource.ResourceData(path: source.path, availableSize: 1, isComplete: true)
+        var names = Set<String>()
+        var actualNames = Set<String>()
+        func exportName(_ name: String) throws -> String {
+            let candidate = cameraRollVideoName(name, usedNames: &names)
+            let file = try XCTUnwrap(data.lease(fileName: candidate))
+            defer { file.release() }
+            let actual = file.url.lastPathComponent
+            XCTAssertEqual(actual, candidate)
+            XCTAssertTrue(actualNames.insert(actual.lowercased()).inserted, "Duplicate export name: \(actual)")
+            return actual
+        }
+
+        XCTAssertEqual(try exportName("test:1.mp4"), "test_1.mp4")
+        XCTAssertEqual(try exportName("test_1.mp4"), "test_1 (2).mp4")
+        XCTAssertEqual(try exportName(" TEST_1.mp4"), "TEST_1 (3).mp4")
+        for (stem, ext) in [
+            (String(repeating: "a", count: 210), ".mp4"),
+            (String(repeating: "影", count: 100), ".mov"),
+            ("a" + String(repeating: "\u{301}", count: 101), ".mp4")
+        ] {
+            XCTAssertTrue(try exportName(stem + ext).hasSuffix(ext))
+            XCTAssertTrue(try exportName(stem + ext).hasSuffix(" (2)" + ext))
+        }
+    }
+
     func testBatchWaitsForEveryItemAndOffersOnlyRejectedVideosInOrder() throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([1, 2, 3]).write(to: source)
