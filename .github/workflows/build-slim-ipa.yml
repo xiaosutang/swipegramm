@@ -37,7 +37,7 @@ jobs:
           {
             "api_id": "$API_ID",
             "api_hash": "$API_HASH",
-            "bundle_id": "ph.telegra.Telegraph",
+            "bundle_id": "ph.telegra.SwipeGram",
             "team_id": "C67CF9S4VU",
             "is_internal_build": "false",
             "is_appstore_build": "true",
@@ -48,6 +48,13 @@ jobs:
             "enable_siri": false
           }
           EOF
+
+      - name: Rewrite Fake Provisioning Profiles for Custom Bundle ID
+        run: |
+          python3 build-system/Make/RewriteProfiles.py \
+            --profilesPath="build-system/fake-codesigning/profiles" \
+            --certsPath="build-system/fake-codesigning/certs" \
+            --configurationPath="build-system/custom_slim_config.json"
 
       - name: Renew Fake Provisioning Profiles
         run: |
@@ -106,9 +113,12 @@ jobs:
 
           for app in Payload/*.app; do
             [ -d "$app" ] || continue
+            PLIST="$app/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName SwipeGram" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string SwipeGram" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleName SwipeGram" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleName string SwipeGram" "$PLIST"
             rm -rf "$app/Watch"
             rm -rf "$app"/PlugIns/*.appex
-            strip -S -x "$app/$(basename "$app" .app)" || true
+            strip -S "$app/$(basename "$app" .app)" || true
           done
 
           zip -qry SwipeGram-Slim-Unsigned.ipa Payload

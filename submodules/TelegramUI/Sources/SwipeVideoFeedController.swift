@@ -25,6 +25,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var items: [SwipeVideoItem] = []
     private var currentIndex: Int = 0
     private var isAppeared: Bool = false
+    private var hasStartedLoading: Bool = false
     private var lastLayoutSize: CGSize = .zero
 
     private var likeOverrides: [MessageId: Bool] = [:]
@@ -114,9 +115,6 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
                 self.overlayView.updatePresentationData(presentationData)
             }
         })
-
-        self.loader.setSources(self.sourceStore.peerIds)
-        self.loader.reload()
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -176,10 +174,16 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         super.viewDidAppear(animated)
 
         self.isAppeared = true
+        if !self.hasStartedLoading {
+            self.hasStartedLoading = true
+            self.loader.setSources(self.sourceStore.peerIds)
+            self.loader.reload()
+        }
         self.updatePlaybackState()
     }
 
     @objc private func handleRefresh() {
+        self.hasStartedLoading = true
         self.likeOverrides.removeAll()
         self.favoritedOverrides.removeAll()
         self.savedMessageIds.removeAll()
@@ -271,6 +275,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             guard let self else {
                 return
             }
+            self.hasStartedLoading = true
             self.loader.setSources(self.sourceStore.peerIds)
             self.loader.reload()
         })
