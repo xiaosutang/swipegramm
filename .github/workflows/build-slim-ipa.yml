@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-14 # 使用支持 Apple Silicon / Xcode 的 macOS 运行环境
+    runs-on: macos-15 # 使用支持 Apple Silicon / Xcode 的 macOS 运行环境
     timeout-minutes: 180
 
     steps:
