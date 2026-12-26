@@ -670,6 +670,8 @@ def build(bazel, arguments):
     bazel_command_line.set_show_actions(arguments.showActions)
     bazel_command_line.set_enable_sandbox(arguments.sandbox)
     bazel_command_line.set_profile_swift(arguments.profileSwift)
+    if arguments.disableProvisioningProfiles:
+        bazel_command_line.set_disable_provisioning_profiles()
 
     bazel_command_line.set_split_swiftmodules(arguments.enableParallelSwiftmoduleGeneration)
 
@@ -1117,6 +1119,14 @@ if __name__ == '__main__':
         action='store_true',
         default=False,
         help='Enable single-core Swift compile profiling flags.'
+    )
+    buildParser.add_argument(
+        '--disableProvisioningProfiles',
+        action='store_true',
+        default=False,
+        help='''
+            Build without provisioning profiles or code signing.
+            '''
     )
     buildParser.add_argument(
         '--target',

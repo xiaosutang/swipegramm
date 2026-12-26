@@ -61,6 +61,7 @@ jobs:
             build \
             --configurationPath="build-system/custom_slim_config.json" \
             --codesigningInformationPath="build-system/fake-codesigning" \
+            --disableProvisioningProfiles \
             --buildNumber=10001 \
             --configuration=release_arm64
 
