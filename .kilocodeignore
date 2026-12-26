@@ -1,0 +1,16 @@
+submodules/
+third-party/
+build-system/
+
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.ico
+*.icns
+*.tiff
+*.heic
+*.pdf
+*.strings

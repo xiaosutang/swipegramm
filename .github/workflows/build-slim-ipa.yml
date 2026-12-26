@@ -14,13 +14,8 @@ jobs:
 
       - name: Fix submodule URLs & Init submodules
         run: |
-          # 自动将相对路径重定向到官方 TelegramMessenger 组织，解决 tgcalls 等子模块 not found 报错
-          git config --file=.gitmodules --get-regexp url | while read key val; do
-            if [[ "$val" == ../* ]]; then
-              repo_name="${val#../}"
-              git config "$key" "https://github.com{repo_name}"
-            fi
-          done
+          # 自动将 xiaosutang 下的子模块重定向到官方 TelegramMessenger 组织，解决 tgcalls 等子模块 not found 报错
+          git config --global url."https://github.com/TelegramMessenger/".insteadOf "https://github.com/xiaosutang/"
           git submodule sync --recursive
           git submodule update --init --recursive --depth 1
 
