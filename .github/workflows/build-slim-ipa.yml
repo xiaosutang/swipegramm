@@ -55,7 +55,8 @@ jobs:
             generate-verification-profiles \
             --configurationPath="build-system/custom_slim_config.json" \
             --codesigningInformationPath="build-system/fake-codesigning" \
-            --destination="build-system/fake-codesigning/profiles"
+            --destination="build-input/renewed-profiles"
+          cp build-input/renewed-profiles/*.mobileprovision build-system/fake-codesigning/profiles/
 
       - name: Import Fake Codesigning Certificates
         run: |
