@@ -84,6 +84,10 @@ submodules/TelegramUI/Sources/DocumentPreviewController.swift
 submodules/TelegramUI/Sources/FetchCachedRepresentations.swift
 submodules/TelegramUI/Sources/InChatPrefetchManager.swift
 submodules/TelegramUI/Sources/StoreDownloadedMedia.swift
+submodules/TelegramUI/Sources/SwipeVideoFeedCell.swift
+submodules/TelegramUI/Sources/SwipeVideoFeedController.swift
+submodules/TelegramUI/Sources/SwipeVideoFeedModel.swift
+submodules/TelegramUI/Sources/SwipeVideoSourceListController.swift
 submodules/TelegramUI/Sources/TransformOutgoingMessageMedia.swift
 submodules/TelegramUniversalVideoContent/Sources/HLSVideoContent.swift
 submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
