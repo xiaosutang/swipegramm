@@ -1,0 +1,75 @@
+name: Build Slim Unsigned IPA
+
+on:
+  workflow_dispatch: # 允许在 GitHub Actions 页面点击按钮手动触发
+
+jobs:
+  build-ipa:
+    runs-on: macos-14 # 使用支持 Apple Silicon / Xcode 的 macOS 运行环境
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive # Telegram-iOS 依赖大量子模块，必须递归拉取
+
+      - name: Check Xcode & Bazel environment
+        run: |
+          xcodebuild -version
+          bazel --version || brew install bazelisk
+
+      - name: Configure Telegram Build Parameters
+        env:
+          API_ID: ${{ secrets.TG_API_ID }}
+          API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -z "$API_ID" ] || [ -z "$API_HASH" ]; then
+            echo "❌ 错误：未检测到 TG_API_ID 或 TG_API_HASH，请先在仓库 Settings -> Secrets and variables -> Actions 中添加！"
+            exit 1
+          fi
+          cat <<EOF > build-system/custom_slim_config.json
+          {
+            "api_id": "$API_ID",
+            "api_hash": "$API_HASH",
+            "bundle_id": "ph.telegra.Telegraph",
+            "team_id": "",
+            "aps_environment": "production",
+            "enable_icloud": false,
+            "enable_siri": false,
+            "enable_watch": false
+          }
+          EOF
+
+      - name: Build Slim arm64 IPA (No CodeSign)
+        run: |
+          python3 build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="build-system/custom_slim_config.json" \
+            --buildNumber=10001 \
+            --configuration=release_arm64
+
+      - name: Package & Strip Unsigned IPA
+        run: |
+          mkdir -p Payload
+          APP_PATH=$(find bazel-out -name "Telegram.app" -type d | head -n 1)
+          cp -r "$APP_PATH" Payload/
+
+          # 移除非核心扩展以瘦身
+          rm -rf Payload/Telegram.app/Watch
+          rm -rf Payload/Telegram.app/PlugIns/*.appex
+
+          # 剥离调试符号压缩体积
+          strip -S -x Payload/Telegram.app/Telegram || true
+
+          # 打包为无签名 .ipa
+          zip -qry SwipeGram-Slim-Unsigned.ipa Payload
+
+      - name: Upload Slim IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwipeGram-Slim-IPA
+          path: SwipeGram-Slim-Unsigned.ipa
+          retention-days: 7
