@@ -7,6 +7,7 @@ import plistlib
 import argparse
 import subprocess
 import base64
+import datetime
 
 from BuildEnvironment import run_executable_with_output, check_run_system
 
@@ -99,9 +100,11 @@ def get_certificate_base64_from_p12(p12_path, p12_password=''):
 
 def process_provisioning_profile(source, destination, certificate_data, signing_identity, keychain_name):
     parsed_plist = run_executable_with_output('security', arguments=['cms', '-D', '-i', source], check_result=True)
+    parsed_plist_dict = plistlib.loads(parsed_plist.encode('utf-8'))
+    parsed_plist_dict['ExpirationDate'] = datetime.datetime(2040, 1, 1, 0, 0, 0)
     parsed_plist_file = tempfile.mktemp()
-    with open(parsed_plist_file, 'w+') as file:
-        file.write(parsed_plist)
+    with open(parsed_plist_file, 'wb') as file:
+        plistlib.dump(parsed_plist_dict, file)
 
     # Remove all existing developer certificates
     while True:
