@@ -124,10 +124,35 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        if account.hasPrefix("biometric.") {
+            query[kSecAttrAccessGroup as String] = try self.environment.privateAccessGroup()
+        } else {
+            let sharedAccessGroup = try self.environment.sharedAccessGroup()
+            if Self.isAccessGroupAvailable(sharedAccessGroup) {
+                query[kSecAttrAccessGroup as String] = sharedAccessGroup
+            } else {
+                query[kSecAttrAccessGroup as String] = try self.environment.privateAccessGroup()
+            }
+        }
         #endif
         return query
     }
+
+    #if !os(macOS)
+    private static func isAccessGroupAvailable(_ accessGroup: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "org.telegram.passcode.v1.access-probe",
+            kSecAttrAccount as String: "access-probe",
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnAttributes as String: true
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return status != errSecMissingEntitlement
+    }
+    #endif
 
     private func service(_ account: String) throws -> String {
         let service = try account.hasPrefix("biometric.") ? self.environment.biometricKeychainService() : "org.telegram.passcode.v1"

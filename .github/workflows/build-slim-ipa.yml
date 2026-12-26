@@ -37,7 +37,7 @@ jobs:
           {
             "api_id": "$API_ID",
             "api_hash": "$API_HASH",
-            "bundle_id": "ph.telegra.SwipeGram",
+            "bundle_id": "app.swipegram.ios",
             "team_id": "C67CF9S4VU",
             "is_internal_build": "false",
             "is_appstore_build": "true",
@@ -114,6 +114,11 @@ jobs:
           for app in Payload/*.app; do
             [ -d "$app" ] || continue
             PLIST="$app/Info.plist"
+            ACTUAL_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST" 2>/dev/null || true)
+            if [ "$ACTUAL_BUNDLE_ID" != "app.swipegram.ios" ]; then
+              echo "❌ Unexpected CFBundleIdentifier: '$ACTUAL_BUNDLE_ID' (expected app.swipegram.ios)"
+              exit 1
+            fi
             /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName SwipeGram" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string SwipeGram" "$PLIST"
             /usr/libexec/PlistBuddy -c "Set :CFBundleName SwipeGram" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleName string SwipeGram" "$PLIST"
             rm -rf "$app/Watch"

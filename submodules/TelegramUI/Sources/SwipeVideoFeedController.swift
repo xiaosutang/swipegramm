@@ -18,7 +18,25 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var presentationDataDisposable: Disposable?
 
     private let collectionView: UICollectionView
-    private let overlayView = SwipeVideoFeedOverlayView()
+    private lazy var overlayView: SwipeVideoFeedOverlayView = {
+        let overlayView = SwipeVideoFeedOverlayView()
+        overlayView.onSourceTap = { [weak self] in
+            self?.openSourceManagement()
+        }
+        overlayView.onLike = { [weak self] in
+            self?.handleLike()
+        }
+        overlayView.onFavorite = { [weak self] in
+            self?.handleFavorite()
+        }
+        overlayView.onComment = { [weak self] in
+            self?.handleComment()
+        }
+        overlayView.onSave = { [weak self] in
+            self?.handleSave()
+        }
+        return overlayView
+    }()
     private let emptyLabel = UILabel()
     private let refreshControl = UIRefreshControl()
 
@@ -75,23 +93,6 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.emptyLabel.textColor = .white
         self.emptyLabel.isHidden = true
 
-        self.overlayView.updatePresentationData(self.presentationData)
-        self.overlayView.onSourceTap = { [weak self] in
-            self?.openSourceManagement()
-        }
-        self.overlayView.onLike = { [weak self] in
-            self?.handleLike()
-        }
-        self.overlayView.onFavorite = { [weak self] in
-            self?.handleFavorite()
-        }
-        self.overlayView.onComment = { [weak self] in
-            self?.handleComment()
-        }
-        self.overlayView.onSave = { [weak self] in
-            self?.handleSave()
-        }
-
         self.loader.onUpdate = { [weak self] isReload in
             self?.handleLoaderUpdate(isReload: isReload)
         }
@@ -112,7 +113,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             if presentationData.theme !== self.presentationData.theme {
                 self.presentationData = presentationData
                 self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
-                self.overlayView.updatePresentationData(presentationData)
+                if self.isNodeLoaded {
+                    self.overlayView.updatePresentationData(presentationData)
+                }
             }
         })
     }
@@ -135,6 +138,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.displayNode = node
         self.displayNode.view.addSubview(self.collectionView)
         self.displayNode.view.addSubview(self.emptyLabel)
+        self.overlayView.updatePresentationData(self.presentationData)
         self.displayNode.view.addSubview(self.overlayView)
         self.displayNodeDidLoad()
 

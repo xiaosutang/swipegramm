@@ -59,7 +59,19 @@ def rewrite_profile(source, destination, file_name, team_id, bundle_id, certific
     else:
         old_bundle_id = rest
 
-    parsed_plist_dict['Entitlements'] = replace_bundle_id(entitlements, old_bundle_id, bundle_id)
+    new_entitlements = replace_bundle_id(entitlements, old_bundle_id, bundle_id)
+    expected_app_id = team_id + '.' + bundle_id + suffix
+    if new_entitlements.get('application-identifier') != expected_app_id:
+        print('Profile {} failed verification: expected application-identifier {}, got {}'.format(file_name, expected_app_id, new_entitlements.get('application-identifier')))
+        sys.exit(1)
+    app_groups = new_entitlements.get('com.apple.security.application-groups')
+    if app_groups is not None:
+        expected_group = 'group.' + bundle_id
+        if not isinstance(app_groups, list) or any(not isinstance(group, str) or not group.startswith(expected_group) for group in app_groups):
+            print('Profile {} failed verification: unexpected app groups {} (expected {})'.format(file_name, app_groups, expected_group))
+            sys.exit(1)
+
+    parsed_plist_dict['Entitlements'] = new_entitlements
     if 'Name' in parsed_plist_dict:
         parsed_plist_dict['Name'] = replace_bundle_id(parsed_plist_dict['Name'], old_bundle_id, bundle_id)
 
@@ -81,7 +93,7 @@ def rewrite_profile(source, destination, file_name, team_id, bundle_id, certific
     ], check_result=True)
 
     os.unlink(parsed_plist_file)
-    print('Rewrote {}: {} -> {}'.format(file_name, old_bundle_id, bundle_id))
+    print('Rewrote and verified {}: {} -> {} (application-identifier={}, app-groups={})'.format(file_name, old_bundle_id, bundle_id, expected_app_id, app_groups if app_groups is not None else []))
     return True
 
 
