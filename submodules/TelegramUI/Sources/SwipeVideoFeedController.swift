@@ -1,0 +1,527 @@
+import Foundation
+import UIKit
+import AsyncDisplayKit
+import Display
+import SwiftSignalKit
+import Postbox
+import TelegramCore
+import AccountContext
+import TelegramPresentationData
+import SaveToCameraRoll
+import UndoUI
+
+public final class SwipeVideoFeedController: ViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private let context: AccountContext
+    private let sourceStore = SwipeVideoSourceStore()
+    private let loader: SwipeVideoFeedLoader
+    private var presentationData: PresentationData
+    private var presentationDataDisposable: Disposable?
+
+    private let collectionView: UICollectionView
+    private let overlayView = SwipeVideoFeedOverlayView()
+    private let emptyLabel = UILabel()
+    private let refreshControl = UIRefreshControl()
+
+    private var items: [SwipeVideoItem] = []
+    private var currentIndex: Int = 0
+    private var isAppeared: Bool = false
+    private var lastLayoutSize: CGSize = .zero
+
+    private var likeOverrides: [MessageId: Bool] = [:]
+    private var favoritedOverrides = Set<MessageId>()
+    private var savedMessageIds = Set<MessageId>()
+    private var saveProgress: [MessageId: Float] = [:]
+    private var saveDisposables: [MessageId: Disposable] = [:]
+    private let actionDisposable = MetaDisposable()
+
+    public init(context: AccountContext) {
+        self.context = context
+        self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        self.loader = SwipeVideoFeedLoader(context: context)
+
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .vertical
+        layout.minimumLineSpacing = 0.0
+        layout.minimumInteritemSpacing = 0.0
+        layout.sectionInset = .zero
+        self.collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+
+        super.init(navigationBarPresentationData: nil)
+
+        self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
+        self.title = "短视频"
+
+        self.tabBarItem.title = "短视频"
+        let icon = UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 27.0, weight: .medium))?.withRenderingMode(.alwaysTemplate)
+        self.tabBarItem.image = icon
+        self.tabBarItem.selectedImage = icon
+
+        self.collectionView.dataSource = self
+        self.collectionView.delegate = self
+        self.collectionView.register(SwipeVideoFeedCell.self, forCellWithReuseIdentifier: "cell")
+        self.collectionView.isPagingEnabled = true
+        self.collectionView.showsVerticalScrollIndicator = false
+        self.collectionView.showsHorizontalScrollIndicator = false
+        self.collectionView.contentInsetAdjustmentBehavior = .never
+        self.collectionView.backgroundColor = .black
+        self.collectionView.alwaysBounceVertical = true
+        self.collectionView.refreshControl = self.refreshControl
+        self.refreshControl.addTarget(self, action: #selector(self.handleRefresh), for: .valueChanged)
+
+        self.emptyLabel.textAlignment = .center
+        self.emptyLabel.numberOfLines = 0
+        self.emptyLabel.font = .systemFont(ofSize: 16.0, weight: .medium)
+        self.emptyLabel.textColor = .white
+        self.emptyLabel.isHidden = true
+
+        self.overlayView.updatePresentationData(self.presentationData)
+        self.overlayView.onSourceTap = { [weak self] in
+            self?.openSourceManagement()
+        }
+        self.overlayView.onLike = { [weak self] in
+            self?.handleLike()
+        }
+        self.overlayView.onFavorite = { [weak self] in
+            self?.handleFavorite()
+        }
+        self.overlayView.onComment = { [weak self] in
+            self?.handleComment()
+        }
+        self.overlayView.onSave = { [weak self] in
+            self?.handleSave()
+        }
+
+        self.loader.onUpdate = { [weak self] isReload in
+            self?.handleLoaderUpdate(isReload: isReload)
+        }
+        self.loader.onLoadingChanged = { [weak self] loading in
+            guard let self else {
+                return
+            }
+            if !loading {
+                self.refreshControl.endRefreshing()
+            }
+        }
+
+        self.presentationDataDisposable = (context.sharedContext.presentationData
+        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
+            guard let self else {
+                return
+            }
+            if presentationData.theme !== self.presentationData.theme {
+                self.presentationData = presentationData
+                self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
+                self.overlayView.updatePresentationData(presentationData)
+            }
+        })
+
+        self.loader.setSources(self.sourceStore.peerIds)
+        self.loader.reload()
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.presentationDataDisposable?.dispose()
+        self.actionDisposable.dispose()
+        for disposable in self.saveDisposables.values {
+            disposable.dispose()
+        }
+    }
+
+    override public func loadDisplayNode() {
+        let node = ASDisplayNode()
+        node.backgroundColor = .black
+        self.displayNode = node
+        self.displayNode.view.addSubview(self.collectionView)
+        self.displayNode.view.addSubview(self.emptyLabel)
+        self.displayNode.view.addSubview(self.overlayView)
+        self.displayNodeDidLoad()
+
+        self.updateEmptyState()
+        self.collectionView.reloadData()
+        self.updateOverlayForCurrentItem()
+    }
+
+    override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+
+        let bounds = CGRect(origin: CGPoint(), size: layout.size)
+        transition.updateFrame(node: self.displayNode, frame: bounds)
+        self.collectionView.frame = bounds
+        self.emptyLabel.frame = bounds
+        self.overlayView.frame = bounds
+        self.overlayView.safeInsets = layout.safeInsets
+
+        if self.lastLayoutSize != layout.size {
+            self.lastLayoutSize = layout.size
+            if let flowLayout = self.collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+                flowLayout.itemSize = layout.size
+                flowLayout.invalidateLayout()
+            }
+            self.collectionView.contentOffset = CGPoint(x: 0.0, y: CGFloat(self.currentIndex) * layout.size.height)
+        }
+    }
+
+    override public func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+
+        self.isAppeared = false
+        self.pausePlayback()
+    }
+
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+
+        self.isAppeared = true
+        self.updatePlaybackState()
+    }
+
+    @objc private func handleRefresh() {
+        self.likeOverrides.removeAll()
+        self.favoritedOverrides.removeAll()
+        self.savedMessageIds.removeAll()
+        self.saveProgress.removeAll()
+        for disposable in self.saveDisposables.values {
+            disposable.dispose()
+        }
+        self.saveDisposables.removeAll()
+        self.loader.setSources(self.sourceStore.peerIds)
+        self.loader.reload()
+    }
+
+    private func handleLoaderUpdate(isReload: Bool) {
+        let oldCount = self.items.count
+        self.items = self.loader.items
+        if isReload {
+            self.likeOverrides.removeAll()
+            self.favoritedOverrides.removeAll()
+            self.savedMessageIds.removeAll()
+            self.saveProgress.removeAll()
+            for disposable in self.saveDisposables.values {
+                disposable.dispose()
+            }
+            self.saveDisposables.removeAll()
+            self.currentIndex = 0
+            self.collectionView.reloadData()
+            self.collectionView.setContentOffset(CGPoint(x: 0.0, y: 0.0), animated: false)
+            self.refreshControl.endRefreshing()
+        } else if oldCount > 0 && self.items.count > oldCount {
+            let indexPaths = (oldCount ..< self.items.count).map { IndexPath(item: $0, section: 0) }
+            self.collectionView.performBatchUpdates({
+                self.collectionView.insertItems(at: indexPaths)
+            }, completion: nil)
+        } else if oldCount == 0 && !self.items.isEmpty {
+            self.collectionView.reloadData()
+        }
+        self.updateEmptyState()
+        self.updatePlaybackState()
+        self.updateOverlayForCurrentItem()
+    }
+
+    private func updateEmptyState() {
+        let isEmpty = self.items.isEmpty
+        self.emptyLabel.isHidden = !isEmpty
+        if isEmpty {
+            if self.sourceStore.peerIds.isEmpty {
+                self.emptyLabel.text = "还没有视频来源\n点击右上角按钮添加 Bot、频道或群组"
+            } else if self.loader.isLoading {
+                self.emptyLabel.text = "正在加载视频..."
+            } else {
+                self.emptyLabel.text = "所选来源暂时没有视频\n下拉可刷新"
+            }
+        }
+        self.overlayView.setContentVisible(!isEmpty)
+    }
+
+    private func updatePlaybackState() {
+        for cell in self.collectionView.visibleCells {
+            guard let feedCell = cell as? SwipeVideoFeedCell, let indexPath = self.collectionView.indexPath(for: feedCell) else {
+                continue
+            }
+            feedCell.setCurrent(indexPath.item == self.currentIndex && self.isAppeared)
+        }
+    }
+
+    private func pausePlayback() {
+        for cell in self.collectionView.visibleCells {
+            if let feedCell = cell as? SwipeVideoFeedCell {
+                feedCell.pauseAndDetach()
+            }
+        }
+    }
+
+    private func updateOverlayForCurrentItem() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            self.overlayView.update(sourceTitle: "", caption: "", isLiked: false, isFavorited: false)
+            self.overlayView.updateSaveState(progress: nil, isSaved: false)
+            return
+        }
+        let item = self.items[self.currentIndex]
+        let isLiked = self.likeOverrides[item.messageId] ?? self.itemHasHeartReaction(item)
+        let isFavorited = self.favoritedOverrides.contains(item.messageId)
+        self.overlayView.update(sourceTitle: item.sourceTitle, caption: item.caption, isLiked: isLiked, isFavorited: isFavorited)
+        self.overlayView.updateSaveState(progress: self.saveProgress[item.messageId], isSaved: self.savedMessageIds.contains(item.messageId))
+    }
+
+    private func openSourceManagement() {
+        let controller = SwipeVideoSourceListController(context: self.context, sourceStore: self.sourceStore, onUpdated: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.loader.setSources(self.sourceStore.peerIds)
+            self.loader.reload()
+        })
+        if let navigationController = self.navigationController as? NavigationController {
+            navigationController.pushViewController(controller)
+        } else {
+            self.present(controller, in: .window(.root))
+        }
+    }
+
+    private func itemHasHeartReaction(_ item: SwipeVideoItem) -> Bool {
+        let message = item.message
+        let isTags = message.areReactionsTags(accountPeerId: self.context.account.peerId)
+        let reactions = mergedMessageReactions(attributes: message.attributes, isTags: isTags)?.reactions ?? []
+        for reaction in reactions {
+            guard reaction.isSelected else {
+                continue
+            }
+            if case let .builtin(value) = reaction.value {
+                if value == "\u{2764}" || value == "\u{2764}\u{FE0F}" {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private func handleLike() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        let message = item.message
+        let currentlyLiked = self.likeOverrides[item.messageId] ?? self.itemHasHeartReaction(item)
+
+        let isTags = message.areReactionsTags(accountPeerId: self.context.account.peerId)
+        let currentReactions = mergedMessageReactions(attributes: message.attributes, isTags: isTags)?.reactions ?? []
+        var updatedReactions: [MessageReaction.Reaction] = currentReactions.filter(\.isSelected).map(\.value)
+        updatedReactions.removeAll(where: { reaction in
+            if case let .builtin(value) = reaction {
+                return value == "\u{2764}" || value == "\u{2764}\u{FE0F}"
+            }
+            return false
+        })
+        if !currentlyLiked {
+            updatedReactions.append(.builtin("\u{2764}"))
+        }
+
+        let mappedReactions: [UpdateMessageReaction] = updatedReactions.map { reaction in
+            switch reaction {
+            case let .builtin(value):
+                return .builtin(value)
+            case let .custom(fileId):
+                return .custom(fileId: fileId, file: nil)
+            case .stars:
+                return .stars
+            }
+        }
+        let _ = updateMessageReactionsInteractively(account: self.context.account, messageIds: [message.id], reactions: mappedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
+
+        self.likeOverrides[item.messageId] = !currentlyLiked
+        self.updateOverlayForCurrentItem()
+        HapticFeedback().tap()
+    }
+
+    private func handleFavorite() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        let messageId = item.messageId
+        let message = item.message
+        let signal = enqueueMessages(account: self.context.account, peerId: self.context.account.peerId, messages: [
+            .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+        ])
+        let _ = (signal |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
+            guard let self else {
+                return
+            }
+            self.favoritedOverrides.insert(messageId)
+            if self.currentIndex >= 0, self.currentIndex < self.items.count, self.items[self.currentIndex].messageId == messageId {
+                self.updateOverlayForCurrentItem()
+            }
+            HapticFeedback().tap()
+            self.showToast("已收藏")
+        })
+    }
+
+    private func isBroadcastChannelMessage(_ item: SwipeVideoItem) -> Bool {
+        guard let peer = item.message.peers[item.message.id.peerId] as? TelegramChannel else {
+            return false
+        }
+        if case .broadcast = peer.info {
+            return true
+        }
+        return false
+    }
+
+    private func handleComment() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        guard self.isBroadcastChannelMessage(item) else {
+            self.showToast("该来源暂不支持评论")
+            return
+        }
+        let message = item.message
+        let signal = self.context.engine.messages.fetchChannelReplyThreadMessage(messageId: message.id, atMessageId: nil)
+        self.actionDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] threadMessage in
+            guard let self else {
+                return
+            }
+            if threadMessage.isNotAvailable {
+                self.showToast("该来源暂不支持评论")
+                return
+            }
+            guard let navigationController = self.navigationController as? NavigationController else {
+                self.showToast("该来源暂不支持评论")
+                return
+            }
+            let _ = ChatControllerImpl.openMessageReplies(
+                context: self.context,
+                navigationController: navigationController,
+                present: { [weak self] controller, arguments in
+                    self?.present(controller, in: .window(.root), with: arguments)
+                },
+                messageId: message.id,
+                isChannelPost: true,
+                atMessage: nil,
+                displayModalProgress: true,
+                resolvedThread: threadMessage
+            ).startStandalone()
+        }, error: { [weak self] _ in
+            self?.showToast("该来源暂不支持评论")
+        }))
+    }
+
+    private func handleSave() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        let messageId = item.messageId
+        if self.saveDisposables[messageId] != nil {
+            return
+        }
+        let message = item.message
+        let file = item.file
+        let signal = SaveToCameraRoll.saveToCameraRoll(
+            context: self.context,
+            userLocation: .peer(message.id.peerId),
+            mediaReference: .message(message: MessageReference(message), media: file)
+        )
+        self.saveProgress[messageId] = 0.0
+        self.updateOverlayForCurrentItem()
+
+        let disposable = (signal |> deliverOnMainQueue).startStandalone(next: { [weak self] progress in
+            guard let self else {
+                return
+            }
+            self.saveProgress[messageId] = progress
+            if self.currentIndex >= 0, self.currentIndex < self.items.count, self.items[self.currentIndex].messageId == messageId {
+                self.updateOverlayForCurrentItem()
+            }
+        }, completed: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.saveDisposables[messageId] = nil
+            self.saveProgress[messageId] = nil
+            self.savedMessageIds.insert(messageId)
+            if self.currentIndex >= 0, self.currentIndex < self.items.count, self.items[self.currentIndex].messageId == messageId {
+                self.updateOverlayForCurrentItem()
+            }
+            HapticFeedback().success()
+            self.showToast("已保存到相册")
+        })
+        self.saveDisposables[messageId] = disposable
+    }
+
+    private func showToast(_ text: String) {
+        let controller = UndoOverlayController(
+            presentationData: self.presentationData,
+            content: .info(title: nil, text: text, timeout: 1.5, customUndoText: nil),
+            elevatedLayout: true,
+            position: .bottom,
+            action: { _ in return false }
+        )
+        self.present(controller, in: .window(.root))
+    }
+
+    public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === self.collectionView, !self.items.isEmpty else {
+            return
+        }
+        let height = max(1.0, self.collectionView.bounds.height)
+        let rawIndex = Int(round((scrollView.contentOffset.y + scrollView.contentInset.top) / height))
+        let index = max(0, min(self.items.count - 1, rawIndex))
+        if index != self.currentIndex {
+            self.currentIndex = index
+            self.updatePlaybackState()
+            self.updateOverlayForCurrentItem()
+        }
+        if self.items.count > 3 && index >= self.items.count - 3 && !self.loader.isLoading && self.loader.hasMore {
+            self.loader.loadMore()
+        }
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        return self.items.count
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cell", for: indexPath)
+        if let feedCell = cell as? SwipeVideoFeedCell, indexPath.item < self.items.count {
+            feedCell.configure(context: self.context, item: self.items[indexPath.item], isCurrent: indexPath.item == self.currentIndex && self.isAppeared)
+        }
+        return cell
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard let feedCell = cell as? SwipeVideoFeedCell else {
+            return
+        }
+        feedCell.setCurrent(indexPath.item == self.currentIndex && self.isAppeared)
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        if let feedCell = cell as? SwipeVideoFeedCell {
+            feedCell.pauseAndDetach()
+        }
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: false)
+        if let feedCell = collectionView.cellForItem(at: indexPath) as? SwipeVideoFeedCell {
+            feedCell.togglePlayPause()
+            HapticFeedback().tap()
+        }
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
+        return collectionView.bounds.size
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, minimumLineSpacingForSectionAt section: Int) -> CGFloat {
+        return 0.0
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, minimumInteritemSpacingForSectionAt section: Int) -> CGFloat {
+        return 0.0
+    }
+}

@@ -85,6 +85,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public var chatListController: ChatListController?
     public var accountSettingsController: PeerInfoScreen?
     public var newsController: NewsScreen?
+    public var swipeVideoController: SwipeVideoFeedController?
     
     private var permissionsDisposable: Disposable?
     private var presentationDataDisposable: Disposable?
@@ -239,6 +240,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(newsController)
         }
         controllers.append(chatListController)
+        let swipeVideoController = SwipeVideoFeedController(context: self.context)
+        controllers.append(swipeVideoController)
         
         var restoreSettignsController: (ViewController & SettingsController)?
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
@@ -276,6 +279,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.callListController = callListController
         self.newsController = newsController
         self.chatListController = chatListController
+        self.swipeVideoController = swipeVideoController
         self.accountSettingsController = accountSettingsController
         self.rootTabController = tabBarController
         self.pushViewController(tabBarController, animated: false)
@@ -296,6 +300,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
+        if let swipeVideoController = self.swipeVideoController {
+            controllers.append(swipeVideoController)
+        }
         controllers.append(self.accountSettingsController!)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
