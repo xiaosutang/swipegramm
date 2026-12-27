@@ -72,21 +72,76 @@ private struct SwipeVideoPageResult {
     let hasMore: Bool
 }
 
+private struct SwipeVideoRef: Codable {
+    let peerId: Int64
+    let namespace: Int32
+    let messageId: Int32
+    let timestamp: Int32
+    let fileId: Int64
+    let width: Int32
+    let height: Int32
+
+    var peer: PeerId {
+        return PeerId(self.peerId)
+    }
+
+    var id: MessageId {
+        return MessageId(peerId: PeerId(self.peerId), namespace: self.namespace, id: self.messageId)
+    }
+
+    var key: String {
+        return "\(self.peerId):\(self.namespace):\(self.messageId)"
+    }
+}
+
+private struct SwipeVideoSourceCache: Codable {
+    var peerId: Int64
+    var title: String?
+    var videos: [SwipeVideoRef]
+    var earliestIndex: MessageIndex?
+    var hasMore: Bool
+    var lastScanAt: Double
+}
+
+private struct SwipeVideoPoolCache: Codable {
+    var sources: [SwipeVideoSourceCache]
+}
+
 final class SwipeVideoFeedLoader {
     private let context: AccountContext
     private let pageSize: Int = 40
+    private let watchedDefaultsKey: String
+    private let recentlyShownDefaultsKey: String
+    private let poolCacheURL: URL?
+
+    private static let maxWatchedKeys: Int = 500
+    private static let maxRecentlyShownKeys: Int = 30
+
+    private static let initialBatchSize: Int = 40
+    private static let batchSize: Int = 40
+    private static let scanPageSize: Int = 100
+    private static let maxVideosPerSource: Int = 400
+    private static let maxScanPagesPerRun: Int = 12
+    private static let scanPageDelay: Double = 0.35
 
     private var sourcePeerIds: [EnginePeer.Id] = []
     private var peerTitles: [EnginePeer.Id: String] = [:]
     private var contextHolders: [EnginePeer.Id: Atomic<ChatLocationContextHolder?>] = [:]
-    private var earliestIndices: [EnginePeer.Id: MessageIndex] = [:]
-    private var hasMoreByPeer: [EnginePeer.Id: Bool] = [:]
-    private var seenMessageIds = Set<MessageId>()
-    private var watchedMessageIds = Set<MessageId>()
+    private var sourceCaches: [EnginePeer.Id: SwipeVideoSourceCache] = [:]
+    private var pendingRefs: [SwipeVideoRef] = []
+    private var watchedKeys: [String] = []
+    private var watchedKeySet = Set<String>()
+    private var recentlyShownKeys: [String] = []
+    private var recentlyShownKeySet = Set<String>()
     private var nextLocationId: Int32 = 0
+    private var scanPagesRemaining: Int = 0
+    private var scanSourceCursor: Int = 0
+    private var scanGeneration: Int = 0
 
     private let titlesDisposable = MetaDisposable()
     private let pagesDisposable = MetaDisposable()
+    private let scanDisposable = MetaDisposable()
+    private let hydrateDisposable = MetaDisposable()
 
     private(set) var items: [SwipeVideoItem] = []
     private(set) var hasMore: Bool = false
@@ -97,48 +152,220 @@ final class SwipeVideoFeedLoader {
 
     init(context: AccountContext) {
         self.context = context
+        let accountId = context.account.peerId.toInt64()
+        self.watchedDefaultsKey = "SwipeVideoFeed.\(accountId).watchedKeys"
+        self.recentlyShownDefaultsKey = "SwipeVideoFeed.\(accountId).recentlyShownKeys"
+        self.poolCacheURL = SwipeVideoFeedLoader.makePoolCacheFileURL(accountId: accountId)
+        let defaults = UserDefaults.standard
+        if let stored = defaults.stringArray(forKey: self.watchedDefaultsKey) {
+            self.watchedKeys = stored
+            self.watchedKeySet = Set(stored)
+        }
+        if let stored = defaults.stringArray(forKey: self.recentlyShownDefaultsKey) {
+            self.recentlyShownKeys = stored
+            self.recentlyShownKeySet = Set(stored)
+        }
+        self.loadPoolCache()
     }
 
     deinit {
         self.titlesDisposable.dispose()
         self.pagesDisposable.dispose()
+        self.scanDisposable.dispose()
+        self.hydrateDisposable.dispose()
     }
 
     func setSources(_ peerIds: [EnginePeer.Id]) {
         self.sourcePeerIds = peerIds
     }
 
-    func markWatched(_ messageId: MessageId) {
-        self.watchedMessageIds.insert(messageId)
+    private func key(for messageId: MessageId) -> String {
+        return "\(messageId.peerId.toInt64()):\(messageId.namespace):\(messageId.id)"
     }
 
-    private func shuffledFeedItems(_ items: [SwipeVideoItem]) -> [SwipeVideoItem] {
-        let shuffled = items.shuffled()
-        guard !self.watchedMessageIds.isEmpty else {
-            return shuffled
+    func markWatched(_ messageId: MessageId) {
+        let key = self.key(for: messageId)
+        if !self.watchedKeySet.insert(key).inserted {
+            return
         }
-        var unseen: [SwipeVideoItem] = []
-        var watched: [SwipeVideoItem] = []
-        for item in shuffled {
-            if self.watchedMessageIds.contains(item.messageId) {
-                watched.append(item)
-            } else {
-                unseen.append(item)
+        self.watchedKeys.append(key)
+        if self.watchedKeys.count > SwipeVideoFeedLoader.maxWatchedKeys {
+            let removed = self.watchedKeys.removeFirst(self.watchedKeys.count - SwipeVideoFeedLoader.maxWatchedKeys)
+            for removedKey in removed {
+                self.watchedKeySet.remove(removedKey)
             }
         }
-        return unseen + watched
+        UserDefaults.standard.set(self.watchedKeys, forKey: self.watchedDefaultsKey)
+    }
+
+    func markShown(_ messageId: MessageId) {
+        let key = self.key(for: messageId)
+        if self.recentlyShownKeySet.contains(key) {
+            self.recentlyShownKeys.removeAll(where: { $0 == key })
+        }
+        self.recentlyShownKeySet.insert(key)
+        self.recentlyShownKeys.append(key)
+        if self.recentlyShownKeys.count > SwipeVideoFeedLoader.maxRecentlyShownKeys {
+            let removed = self.recentlyShownKeys.removeFirst(self.recentlyShownKeys.count - SwipeVideoFeedLoader.maxRecentlyShownKeys)
+            for removedKey in removed {
+                self.recentlyShownKeySet.remove(removedKey)
+            }
+        }
+        UserDefaults.standard.set(self.recentlyShownKeys, forKey: self.recentlyShownDefaultsKey)
+    }
+
+    private static func makePoolCacheFileURL(accountId: Int64) -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let directory = base.appendingPathComponent("SwipeGram", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        }
+        return directory.appendingPathComponent("swipe-video-pool-\(accountId).plist")
+    }
+
+    private func loadPoolCache() {
+        guard let url = self.poolCacheURL, let data = try? Data(contentsOf: url) else {
+            return
+        }
+        if let decoded = try? PropertyListDecoder().decode(SwipeVideoPoolCache.self, from: data) {
+            for source in decoded.sources {
+                self.sourceCaches[PeerId(source.peerId)] = source
+            }
+        }
+    }
+
+    private func savePoolCache() {
+        guard let url = self.poolCacheURL else {
+            return
+        }
+        let cache = SwipeVideoPoolCache(sources: self.sourceCaches.values.sorted { $0.peerId < $1.peerId })
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(cache) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func pruneCaches() {
+        let valid = Set(self.sourcePeerIds.map { $0.toInt64() })
+        var changed = false
+        for peerId in Array(self.sourceCaches.keys) {
+            if !valid.contains(peerId.toInt64()) {
+                self.sourceCaches.removeValue(forKey: peerId)
+                changed = true
+            }
+        }
+        if changed {
+            self.savePoolCache()
+        }
+    }
+
+    private func makeRef(message: Message) -> SwipeVideoRef? {
+        guard let file = swipeVideoFileForMessage(message) else {
+            return nil
+        }
+        return SwipeVideoRef(
+            peerId: message.id.peerId.toInt64(),
+            namespace: message.id.namespace,
+            messageId: message.id.id,
+            timestamp: message.index.timestamp,
+            fileId: file.fileId.id,
+            width: file.dimensions?.width ?? 0,
+            height: file.dimensions?.height ?? 0
+        )
+    }
+
+    @discardableResult
+    private func mergeRefs(_ refs: [SwipeVideoRef], into cache: inout SwipeVideoSourceCache) -> [SwipeVideoRef] {
+        var existing = Set(cache.videos.map { $0.key })
+        var added: [SwipeVideoRef] = []
+        for ref in refs {
+            if existing.insert(ref.key).inserted {
+                cache.videos.append(ref)
+                added.append(ref)
+            }
+        }
+        if cache.videos.count > SwipeVideoFeedLoader.maxVideosPerSource {
+            cache.videos.sort { $0.timestamp > $1.timestamp }
+            cache.videos = Array(cache.videos.prefix(SwipeVideoFeedLoader.maxVideosPerSource))
+        }
+        return added
+    }
+
+    private func sourceHasMore(_ cache: SwipeVideoSourceCache) -> Bool {
+        return cache.hasMore && cache.earliestIndex != nil && cache.videos.count < SwipeVideoFeedLoader.maxVideosPerSource
+    }
+
+    private func hasAnySourceMore() -> Bool {
+        for peerId in self.sourcePeerIds {
+            if let cache = self.sourceCaches[peerId], self.sourceHasMore(cache) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func allCachedRefs() -> [SwipeVideoRef] {
+        var refs: [SwipeVideoRef] = []
+        for peerId in self.sourcePeerIds {
+            if let cache = self.sourceCaches[peerId] {
+                refs.append(contentsOf: cache.videos)
+            }
+        }
+        return refs
+    }
+
+    private func shuffleRefs(_ refs: [SwipeVideoRef]) -> [SwipeVideoRef] {
+        if refs.isEmpty {
+            return []
+        }
+        var grouped: [Int64: [SwipeVideoRef]] = [:]
+        var peerOrder: [Int64] = []
+        for ref in refs {
+            if grouped[ref.peerId] == nil {
+                peerOrder.append(ref.peerId)
+            }
+            grouped[ref.peerId, default: []].append(ref)
+        }
+        let groups = peerOrder.map { (grouped[$0] ?? []).shuffled() }
+        var interleaved: [SwipeVideoRef] = []
+        var positions = Array(repeating: 0, count: groups.count)
+        var remaining = refs.count
+        while remaining > 0 {
+            for groupIndex in 0 ..< groups.count {
+                let group = groups[groupIndex]
+                if positions[groupIndex] < group.count {
+                    interleaved.append(group[positions[groupIndex]])
+                    positions[groupIndex] += 1
+                    remaining -= 1
+                }
+            }
+        }
+        let available = interleaved.filter { !self.recentlyShownKeySet.contains($0.key) }
+        let recent = interleaved.filter { self.recentlyShownKeySet.contains($0.key) }
+        if available.isEmpty {
+            self.recentlyShownKeys.removeAll()
+            self.recentlyShownKeySet.removeAll()
+            UserDefaults.standard.set(self.recentlyShownKeys, forKey: self.recentlyShownDefaultsKey)
+            return interleaved
+        }
+        return available + recent.shuffled()
     }
 
     func reload() {
+        self.scanDisposable.set(nil)
+        self.scanGeneration += 1
+        self.hydrateDisposable.set(nil)
         self.titlesDisposable.set(nil)
         self.pagesDisposable.set(nil)
-        self.seenMessageIds.removeAll()
-        self.earliestIndices.removeAll()
-        self.hasMoreByPeer.removeAll()
         self.contextHolders.removeAll()
         self.peerTitles.removeAll()
         self.items = []
+        self.pendingRefs = []
         self.hasMore = false
+        self.pruneCaches()
 
         let peerIds = self.sourcePeerIds
         if peerIds.isEmpty {
@@ -183,91 +410,214 @@ final class SwipeVideoFeedLoader {
             guard let self else {
                 return
             }
-            var allItems: [SwipeVideoItem] = []
             for result in results {
-                self.hasMoreByPeer[result.peerId] = result.hasMore
-                if let earliest = result.messages.map({ $0.index }).min() {
-                    self.earliestIndices[result.peerId] = earliest
-                }
-                for message in result.messages {
-                    if let item = self.makeItem(message: message, peerId: result.peerId) {
-                        if self.seenMessageIds.insert(item.messageId).inserted {
-                            allItems.append(item)
-                        }
-                    }
+                self.mergeLatestPage(peerId: result.peerId, messages: result.messages, hasMore: result.hasMore)
+            }
+            self.savePoolCache()
+            let orderedRefs = self.shuffleRefs(self.allCachedRefs())
+            self.pendingRefs = orderedRefs
+            let batchRefs = self.takePendingRefs(count: SwipeVideoFeedLoader.initialBatchSize)
+            self.hydrateRefs(batchRefs, isReload: true)
+            self.startBackgroundScan()
+        }))
+    }
+
+    private func mergeLatestPage(peerId: EnginePeer.Id, messages: [Message], hasMore: Bool) {
+        let isNewSource = self.sourceCaches[peerId] == nil
+        var cache = self.sourceCaches[peerId] ?? SwipeVideoSourceCache(
+            peerId: peerId.toInt64(),
+            title: self.peerTitles[peerId],
+            videos: [],
+            earliestIndex: nil,
+            hasMore: hasMore,
+            lastScanAt: 0.0
+        )
+        cache.title = self.peerTitles[peerId] ?? cache.title
+        let refs = messages.compactMap { self.makeRef(message: $0) }
+        let _ = self.mergeRefs(refs, into: &cache)
+        if let pageEarliest = messages.map({ $0.index }).min() {
+            if let existingEarliest = cache.earliestIndex {
+                cache.earliestIndex = min(existingEarliest, pageEarliest)
+            } else {
+                cache.earliestIndex = pageEarliest
+            }
+        }
+        if isNewSource {
+            cache.hasMore = hasMore
+        }
+        self.sourceCaches[peerId] = cache
+    }
+
+    private func takePendingRefs(count: Int) -> [SwipeVideoRef] {
+        if self.pendingRefs.isEmpty {
+            return []
+        }
+        let takeCount = min(count, self.pendingRefs.count)
+        let refs = Array(self.pendingRefs.prefix(takeCount))
+        self.pendingRefs.removeFirst(takeCount)
+        return refs
+    }
+
+    private func hydrateRefs(_ refs: [SwipeVideoRef], isReload: Bool) {
+        if refs.isEmpty {
+            self.setLoading(false)
+            self.hasMore = !self.pendingRefs.isEmpty || self.hasAnySourceMore()
+            self.onUpdate?(isReload)
+            return
+        }
+        let ids = refs.map { $0.id }
+        let signal = self.context.account.postbox.messagesAtIds(ids)
+        self.hydrateDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] messages in
+            guard let self else {
+                return
+            }
+            var messageById: [MessageId: Message] = [:]
+            for message in messages {
+                messageById[message.id] = message
+            }
+            var hydratedItems: [SwipeVideoItem] = []
+            var missingKeys = Set<String>()
+            for ref in refs {
+                if let message = messageById[ref.id], let item = self.makeItem(message: message, peerId: ref.peer) {
+                    hydratedItems.append(item)
+                } else {
+                    missingKeys.insert(ref.key)
                 }
             }
-            self.items = self.shuffledFeedItems(allItems)
-            self.hasMore = self.hasMoreByPeer.values.contains(true)
+            if !missingKeys.isEmpty {
+                self.removeRefs(keys: missingKeys)
+            }
+            if isReload {
+                self.items = hydratedItems
+            } else {
+                self.items.append(contentsOf: hydratedItems)
+            }
+            if hydratedItems.isEmpty && !self.pendingRefs.isEmpty {
+                let nextRefs = self.takePendingRefs(count: SwipeVideoFeedLoader.batchSize)
+                DispatchQueue.main.async { [weak self] in
+                    self?.hydrateRefs(nextRefs, isReload: isReload)
+                }
+                return
+            }
             self.setLoading(false)
-            self.onUpdate?(true)
+            self.hasMore = !self.pendingRefs.isEmpty || self.hasAnySourceMore()
+            self.onUpdate?(isReload)
         }))
+    }
+
+    private func removeRefs(keys: Set<String>) {
+        self.pendingRefs.removeAll(where: { keys.contains($0.key) })
+        var changed = false
+        for peerId in Array(self.sourceCaches.keys) {
+            guard var cache = self.sourceCaches[peerId] else {
+                continue
+            }
+            let before = cache.videos.count
+            cache.videos.removeAll(where: { keys.contains($0.key) })
+            if cache.videos.count != before {
+                self.sourceCaches[peerId] = cache
+                changed = true
+            }
+        }
+        if changed {
+            self.savePoolCache()
+        }
     }
 
     func loadMore() {
         if self.isLoading {
             return
         }
-        let peerIds = self.sourcePeerIds.filter { self.hasMoreByPeer[$0] == true && self.earliestIndices[$0] != nil }
-        if peerIds.isEmpty {
-            self.hasMore = false
-            self.onUpdate?(false)
+        if self.pendingRefs.isEmpty {
+            self.hasMore = self.hasAnySourceMore()
             return
         }
-
         self.setLoading(true)
-        let signals: [Signal<SwipeVideoPageResult, NoError>] = peerIds.compactMap { peerId in
-            guard let earliest = self.earliestIndices[peerId] else {
-                return nil
-            }
-            let location = ChatHistoryLocation.Navigation(index: .message(earliest), anchorIndex: .message(earliest), count: self.pageSize, highlight: false)
-            return self.pageSignal(peerId: peerId, location: location)
-            |> map { result -> SwipeVideoPageResult in
-                return SwipeVideoPageResult(peerId: peerId, messages: result.messages, hasMore: result.hasMore)
+        let refs = self.takePendingRefs(count: SwipeVideoFeedLoader.batchSize)
+        self.hydrateRefs(refs, isReload: false)
+    }
+
+    private func startBackgroundScan() {
+        self.scanDisposable.set(nil)
+        self.scanGeneration += 1
+        self.scanPagesRemaining = SwipeVideoFeedLoader.maxScanPagesPerRun
+        self.scanSourceCursor = 0
+        self.scanNextPage()
+    }
+
+    private func nextScannableSource() -> EnginePeer.Id? {
+        let count = self.sourcePeerIds.count
+        guard count > 0 else {
+            return nil
+        }
+        for offset in 0 ..< count {
+            let index = (self.scanSourceCursor + offset) % count
+            let peerId = self.sourcePeerIds[index]
+            if let cache = self.sourceCaches[peerId], self.sourceHasMore(cache) {
+                self.scanSourceCursor = (index + 1) % count
+                return peerId
             }
         }
-        self.pagesDisposable.set((combineLatest(signals)
-        |> deliverOnMainQueue).startStrict(next: { [weak self] results in
-            guard let self else {
+        return nil
+    }
+
+    private func scanNextPage() {
+        guard self.scanPagesRemaining > 0 else {
+            return
+        }
+        guard let peerId = self.nextScannableSource(), let cache = self.sourceCaches[peerId], let earliest = cache.earliestIndex else {
+            return
+        }
+        let location = ChatHistoryLocation.Navigation(index: .message(earliest), anchorIndex: .message(earliest), count: SwipeVideoFeedLoader.scanPageSize, highlight: false)
+        self.scanPagesRemaining -= 1
+        let generation = self.scanGeneration
+        let signal = self.pageSignal(peerId: peerId, location: location)
+        self.scanDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] result in
+            guard let self, self.scanGeneration == generation else {
                 return
             }
-            var newItems: [SwipeVideoItem] = []
-            for result in results {
-                let previousEarliest = self.earliestIndices[result.peerId]
-                var olderMessages: [Message] = []
-                for message in result.messages {
-                    if let previousEarliest = previousEarliest, message.index < previousEarliest {
-                        olderMessages.append(message)
-                    }
+            self.handleScanPage(peerId: peerId, previousEarliest: earliest, result: result)
+            DispatchQueue.main.asyncAfter(deadline: .now() + SwipeVideoFeedLoader.scanPageDelay) { [weak self] in
+                guard let self, self.scanGeneration == generation else {
+                    return
                 }
-                if let earliest = olderMessages.map({ $0.index }).min() {
-                    self.earliestIndices[result.peerId] = earliest
-                    self.hasMoreByPeer[result.peerId] = result.hasMore
-                } else {
-                    self.hasMoreByPeer[result.peerId] = false
-                }
-                for message in olderMessages {
-                    if let item = self.makeItem(message: message, peerId: result.peerId) {
-                        if self.seenMessageIds.insert(item.messageId).inserted {
-                            newItems.append(item)
-                        }
-                    }
-                }
+                self.scanNextPage()
             }
-            if !newItems.isEmpty {
-                self.items.append(contentsOf: self.shuffledFeedItems(newItems))
-            }
-            self.hasMore = self.hasMoreByPeer.values.contains(true)
-            self.setLoading(false)
-            self.onUpdate?(false)
         }))
+    }
+
+    private func handleScanPage(peerId: EnginePeer.Id, previousEarliest: MessageIndex, result: (messages: [Message], hasMore: Bool)) {
+        guard var cache = self.sourceCaches[peerId] else {
+            return
+        }
+        let olderMessages = result.messages.filter { $0.index < previousEarliest }
+        guard let earliest = olderMessages.map({ $0.index }).min() else {
+            cache.hasMore = false
+            cache.lastScanAt = Date().timeIntervalSince1970
+            self.sourceCaches[peerId] = cache
+            self.savePoolCache()
+            self.hasMore = !self.pendingRefs.isEmpty || self.hasAnySourceMore()
+            return
+        }
+        let refs = olderMessages.compactMap { self.makeRef(message: $0) }
+        let addedRefs = self.mergeRefs(refs, into: &cache)
+        cache.earliestIndex = earliest
+        cache.hasMore = result.hasMore && cache.videos.count < SwipeVideoFeedLoader.maxVideosPerSource
+        cache.lastScanAt = Date().timeIntervalSince1970
+        self.sourceCaches[peerId] = cache
+        self.savePoolCache()
+        if !addedRefs.isEmpty {
+            self.pendingRefs.append(contentsOf: addedRefs.shuffled())
+            self.pendingRefs.shuffle()
+        }
+        self.hasMore = !self.pendingRefs.isEmpty || self.hasAnySourceMore()
     }
 
     private func makeItem(message: Message, peerId: EnginePeer.Id) -> SwipeVideoItem? {
         guard let file = swipeVideoFileForMessage(message) else {
             return nil
         }
-        let title = self.peerTitles[peerId] ?? "未知来源"
+        let title = self.peerTitles[peerId] ?? self.sourceCaches[peerId]?.title ?? "未知来源"
         return SwipeVideoItem(
             message: message,
             file: file,

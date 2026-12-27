@@ -248,7 +248,9 @@ final class SwipeVideoFeedOverlayView: UIView {
     private let saveButton = SwipeGlassButton(iconName: "square.and.arrow.down", pointSize: 20.0)
     private let sourceLabel = UILabel()
     private let captionLabel = UILabel()
+    private let playbackIndicatorView = UIImageView()
     private var isContentVisible: Bool = true
+    private var isChromeHidden: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -293,6 +295,17 @@ final class SwipeVideoFeedOverlayView: UIView {
         self.addSubview(self.saveButton)
         self.addSubview(self.fullscreenButton)
         self.fullscreenButton.isHidden = true
+
+        self.playbackIndicatorView.contentMode = .center
+        self.playbackIndicatorView.tintColor = .white
+        self.playbackIndicatorView.isUserInteractionEnabled = false
+        self.playbackIndicatorView.isHidden = true
+        self.playbackIndicatorView.alpha = 0.0
+        self.playbackIndicatorView.layer.shadowColor = UIColor.black.cgColor
+        self.playbackIndicatorView.layer.shadowOpacity = 0.5
+        self.playbackIndicatorView.layer.shadowRadius = 6.0
+        self.playbackIndicatorView.layer.shadowOffset = CGSize(width: 0.0, height: 2.0)
+        self.addSubview(self.playbackIndicatorView)
 
         self.backButton.accessibilityLabel = "返回"
         self.sourceButton.accessibilityLabel = "来源管理"
@@ -372,23 +385,136 @@ final class SwipeVideoFeedOverlayView: UIView {
         let textBottom = size.height - safeInsets.bottom - 26.0
         self.captionLabel.frame = CGRect(x: textLeft, y: textBottom - captionHeight, width: textWidth, height: captionHeight)
         self.sourceLabel.frame = CGRect(x: textLeft, y: self.captionLabel.frame.minY - (hasCaption ? 4.0 : 0.0) - sourceHeight, width: textWidth, height: sourceHeight)
+
+        let indicatorSize: CGFloat = 96.0
+        self.playbackIndicatorView.frame = CGRect(x: floor((size.width - indicatorSize) / 2.0), y: floor((size.height - indicatorSize) / 2.0), width: indicatorSize, height: indicatorSize)
     }
 
     func setContentVisible(_ visible: Bool) {
         self.isContentVisible = visible
-        self.sourceLabel.isHidden = !visible
-        self.captionLabel.isHidden = !visible
-        self.likeButton.isHidden = !visible
-        self.favoriteButton.isHidden = !visible
-        self.commentButton.isHidden = !visible
-        self.saveButton.isHidden = !visible
-        self.bottomGradientLayer.isHidden = !visible
+        self.updateChromeVisibility()
+    }
+
+    func setChromeHidden(_ hidden: Bool) {
+        if self.isChromeHidden != hidden {
+            self.isChromeHidden = hidden
+            self.updateChromeVisibility()
+        }
+    }
+
+    private func updateChromeVisibility() {
+        let chromeVisible = !self.isChromeHidden
+        self.backButton.isHidden = !chromeVisible
+        self.sourceButton.isHidden = !chromeVisible
+        self.topGradientLayer.isHidden = !chromeVisible
+
+        let contentVisible = self.isContentVisible && chromeVisible
+        self.sourceLabel.isHidden = !contentVisible
+        self.captionLabel.isHidden = !contentVisible
+        self.likeButton.isHidden = !contentVisible
+        self.favoriteButton.isHidden = !contentVisible
+        self.commentButton.isHidden = !contentVisible
+        self.saveButton.isHidden = !contentVisible
+        self.bottomGradientLayer.isHidden = !contentVisible
         self.updateFullscreenButtonVisibility()
     }
 
     private func updateFullscreenButtonVisibility() {
-        let visible = self.isContentVisible && (self.videoAspectRatio ?? 0.0) > 1.0
+        let visible = self.isContentVisible && !self.isChromeHidden && (self.videoAspectRatio ?? 0.0) > 1.0
         self.fullscreenButton.isHidden = !visible
+    }
+
+    func showPlaybackIndicator(isPaused: Bool) {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 64.0, weight: .semibold)
+        self.playbackIndicatorView.image = UIImage(systemName: isPaused ? "pause.fill" : "play.fill", withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
+        self.playbackIndicatorView.layer.removeAllAnimations()
+        self.playbackIndicatorView.isHidden = false
+        self.playbackIndicatorView.alpha = 0.95
+        if isPaused {
+            self.playbackIndicatorView.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
+            UIView.animate(withDuration: 0.2, delay: 0.0, options: [.curveEaseOut], animations: {
+                self.playbackIndicatorView.transform = .identity
+            }, completion: nil)
+        } else {
+            self.playbackIndicatorView.transform = .identity
+            UIView.animate(withDuration: 0.4, delay: 0.4, options: [.curveEaseOut], animations: {
+                self.playbackIndicatorView.alpha = 0.0
+            }, completion: { [weak self] _ in
+                self?.playbackIndicatorView.isHidden = true
+            })
+        }
+    }
+
+    func hidePlaybackIndicator() {
+        self.playbackIndicatorView.layer.removeAllAnimations()
+        self.playbackIndicatorView.isHidden = true
+        self.playbackIndicatorView.alpha = 0.0
+        self.playbackIndicatorView.transform = .identity
+    }
+
+    func playLikeBurst(at point: CGPoint) {
+        let width = self.bounds.width
+        let height = self.bounds.height
+        let clampedPoint = CGPoint(
+            x: min(max(point.x, 32.0), max(32.0, width - 32.0)),
+            y: min(max(point.y, 32.0), max(32.0, height - 32.0))
+        )
+
+        let bigConfiguration = UIImage.SymbolConfiguration(pointSize: 64.0, weight: .bold)
+        let bigHeart = UIImageView(image: UIImage(systemName: "heart.fill", withConfiguration: bigConfiguration)?.withRenderingMode(.alwaysTemplate))
+        bigHeart.tintColor = .systemRed
+        bigHeart.contentMode = .center
+        bigHeart.isUserInteractionEnabled = false
+        bigHeart.frame = CGRect(x: clampedPoint.x - 48.0, y: clampedPoint.y - 48.0, width: 96.0, height: 96.0)
+        bigHeart.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
+        bigHeart.alpha = 0.0
+        self.addSubview(bigHeart)
+        UIView.animate(withDuration: 0.18, delay: 0.0, options: [.curveEaseOut], animations: {
+            bigHeart.alpha = 1.0
+            bigHeart.transform = CGAffineTransform(scaleX: 1.15, y: 1.15)
+        }, completion: { _ in
+            UIView.animate(withDuration: 0.28, delay: 0.12, options: [.curveEaseIn], animations: {
+                bigHeart.alpha = 0.0
+                bigHeart.transform = CGAffineTransform(scaleX: 1.4, y: 1.4).translatedBy(x: 0.0, y: -22.0)
+            }, completion: { _ in
+                bigHeart.removeFromSuperview()
+            })
+        })
+
+        let smallConfiguration = UIImage.SymbolConfiguration(pointSize: 24.0, weight: .bold)
+        let smallImage = UIImage(systemName: "heart.fill", withConfiguration: smallConfiguration)?.withRenderingMode(.alwaysTemplate)
+        let tints: [UIColor] = [.systemRed, .systemPink, .systemRed, UIColor(red: 1.0, green: 0.32, blue: 0.42, alpha: 1.0), .systemPink, .systemRed]
+        for index in 0 ..< 6 {
+            let heartView = UIImageView(image: smallImage)
+            heartView.tintColor = tints[index % tints.count]
+            heartView.contentMode = .center
+            heartView.isUserInteractionEnabled = false
+            let angle = (CGFloat(index) / 6.0) * CGFloat.pi * 2.0 + CGFloat.random(in: -0.25 ... 0.25)
+            let radius = CGFloat.random(in: 42.0 ... 78.0)
+            let directionX = CGFloat(cos(Double(angle)))
+            let directionY = CGFloat(sin(Double(angle)))
+            let startX = clampedPoint.x + directionX * 18.0
+            let startY = clampedPoint.y + directionY * 18.0
+            let endX = clampedPoint.x + directionX * radius
+            let endY = clampedPoint.y + directionY * radius - CGFloat.random(in: 30.0 ... 70.0)
+            heartView.frame = CGRect(x: 0.0, y: 0.0, width: 40.0, height: 40.0)
+            heartView.center = CGPoint(x: startX, y: startY)
+            heartView.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+            heartView.alpha = 0.0
+            self.addSubview(heartView)
+            let delay = Double(index) * 0.025
+            UIView.animate(withDuration: 0.22, delay: delay, options: [.curveEaseOut], animations: {
+                heartView.alpha = 1.0
+                heartView.transform = CGAffineTransform(scaleX: 1.1, y: 1.1)
+            }, completion: nil)
+            UIView.animate(withDuration: 0.55, delay: delay + 0.16, options: [.curveEaseOut], animations: {
+                heartView.center = CGPoint(x: endX, y: endY)
+                heartView.alpha = 0.0
+                heartView.transform = CGAffineTransform(scaleX: 0.75, y: 0.75)
+            }, completion: { _ in
+                heartView.removeFromSuperview()
+            })
+        }
     }
 
     private func updateFullscreenButtonContent() {

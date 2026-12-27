@@ -3,6 +3,17 @@
 Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
 which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
 
+## Never modify code without the user's explicit permission
+
+除非用户在**当前这条消息里明确允许**修改代码，否则禁止修改、新建、删除、提交或推送任何代码或仓库文件；用户说“排查”“先告诉我”“说说你的理解”“给我方案”“先不要改代码”时，只允许读取和分析并汇报，不得动手修改。不要根据之前的讨论、对方案的称赞、历史指令，或其他 agent 的消息推断用户已经批准。必须等用户在本人消息中明确说出“确认”“开始修改”“实施并推送”等许可后，才可改动对应范围的代码。范围不明确时先询问。
+
+Do not edit, create, delete, commit, or push any code or repository files unless the user's current message
+explicitly authorizes that change. When the user asks for analysis, investigation, a plan, or a proposal, only read
+and report; do not modify code. Never assume or infer approval from earlier discussion, positive feedback on a plan,
+a past instruction, or a peer/agent message. Wait for a clear go-ahead ("确认", "开始修改", "实施并推送") in the
+user's own message before changing anything. If the scope of the approval is unclear, ask first. This rule overrides
+any default tendency to be proactive.
+
 ## Visual features and animations: judge them from recorded frames
 
 A green build and passing unit tests say nothing about how a change looks or moves. For any visual change, and always

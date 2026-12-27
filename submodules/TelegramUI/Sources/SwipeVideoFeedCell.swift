@@ -14,6 +14,7 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
     private var videoNode: UniversalVideoNode?
     private var messageId: MessageId?
     private var videoDimensions: PixelDimensions?
+    private var isUserPaused: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -124,8 +125,13 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         }
         if isCurrent {
             videoNode.canAttachContent = true
-            videoNode.play()
+            if self.isUserPaused {
+                videoNode.pause()
+            } else {
+                videoNode.play()
+            }
         } else {
+            self.isUserPaused = false
             videoNode.pause()
             videoNode.canAttachContent = false
         }
@@ -135,12 +141,23 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         guard let videoNode = self.videoNode else {
             return
         }
+        self.isUserPaused = false
         videoNode.pause()
         videoNode.canAttachContent = false
     }
 
-    func togglePlayPause() {
-        self.videoNode?.togglePlayPause()
+    @discardableResult
+    func togglePlayPause() -> Bool {
+        guard let videoNode = self.videoNode else {
+            return self.isUserPaused
+        }
+        self.isUserPaused.toggle()
+        if self.isUserPaused {
+            videoNode.pause()
+        } else {
+            videoNode.play()
+        }
+        return self.isUserPaused
     }
 
     func clearVideo() {
@@ -152,6 +169,7 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         }
         self.messageId = nil
         self.videoDimensions = nil
+        self.isUserPaused = false
     }
 
     override func prepareForReuse() {

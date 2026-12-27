@@ -56,6 +56,10 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var hasStartedLoading: Bool = false
     private var lastLayoutSize: CGSize = .zero
     private var orientationMessageId: MessageId?
+    private var isChromeHidden: Bool = false
+    private var lastTripleTapTimestamp: CFTimeInterval = 0.0
+    private var isUpdatingLayoutForRotation: Bool = false
+    private var watchGeneration: Int = 0
 
     private var likeOverrides: [MessageId: Bool] = [:]
     private var favoritedOverrides = Set<MessageId>()
@@ -90,6 +94,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.collectionView.dataSource = self
         self.collectionView.delegate = self
         self.collectionView.register(SwipeVideoFeedCell.self, forCellWithReuseIdentifier: "cell")
+        self.collectionView.allowsSelection = false
         self.collectionView.isPagingEnabled = true
         self.collectionView.showsVerticalScrollIndicator = false
         self.collectionView.showsHorizontalScrollIndicator = false
@@ -98,6 +103,18 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.collectionView.alwaysBounceVertical = true
         self.collectionView.refreshControl = self.refreshControl
         self.refreshControl.addTarget(self, action: #selector(self.handleRefresh), for: .valueChanged)
+
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(self.handleSingleTap(_:)))
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(self.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        let tripleTap = UITapGestureRecognizer(target: self, action: #selector(self.handleTripleTap(_:)))
+        tripleTap.numberOfTapsRequired = 3
+        singleTap.require(toFail: doubleTap)
+        singleTap.require(toFail: tripleTap)
+        doubleTap.require(toFail: tripleTap)
+        self.collectionView.addGestureRecognizer(tripleTap)
+        self.collectionView.addGestureRecognizer(doubleTap)
+        self.collectionView.addGestureRecognizer(singleTap)
 
         self.emptyLabel.textAlignment = .center
         self.emptyLabel.numberOfLines = 0
@@ -124,7 +141,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             }
             if presentationData.theme !== self.presentationData.theme {
                 self.presentationData = presentationData
-                self.statusBar.statusBarStyle = .White
+                self.statusBar.statusBarStyle = self.isChromeHidden ? .Hide : .White
                 if self.isNodeLoaded {
                     self.overlayView.updatePresentationData(presentationData)
                 }
@@ -163,6 +180,11 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         super.containerLayoutUpdated(layout, transition: transition)
 
         let bounds = CGRect(origin: CGPoint(), size: layout.size)
+        let sizeChanged = self.lastLayoutSize != layout.size
+        let targetIndex = max(0, min(self.items.count - 1, self.currentIndex))
+        if sizeChanged && self.lastLayoutSize != .zero && !self.items.isEmpty {
+            self.isUpdatingLayoutForRotation = true
+        }
         transition.updateFrame(node: self.displayNode, frame: bounds)
         self.collectionView.frame = bounds
         self.emptyLabel.frame = bounds
@@ -172,13 +194,20 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.overlayView.safeInsets = overlayInsets
         self.overlayView.isFullscreenLandscape = layout.size.width > layout.size.height
 
-        if self.lastLayoutSize != layout.size {
+        if sizeChanged {
             self.lastLayoutSize = layout.size
             if let flowLayout = self.collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
                 flowLayout.itemSize = layout.size
                 flowLayout.invalidateLayout()
             }
-            self.collectionView.contentOffset = CGPoint(x: 0.0, y: CGFloat(self.currentIndex) * layout.size.height)
+            self.collectionView.layoutIfNeeded()
+            self.collectionView.setContentOffset(CGPoint(x: 0.0, y: CGFloat(targetIndex) * layout.size.height), animated: false)
+            self.currentIndex = targetIndex
+            if self.isUpdatingLayoutForRotation {
+                DispatchQueue.main.async { [weak self] in
+                    self?.isUpdatingLayoutForRotation = false
+                }
+            }
         }
     }
 
@@ -186,8 +215,11 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         super.viewWillDisappear(animated)
 
         self.isAppeared = false
+        self.watchGeneration += 1
         self.pausePlayback()
         self.resetOrientationToPortrait()
+        self.overlayView.hidePlaybackIndicator()
+        self.setChromeHidden(false)
     }
 
     override public func viewDidAppear(_ animated: Bool) {
@@ -209,6 +241,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.favoritedOverrides.removeAll()
         self.savedMessageIds.removeAll()
         self.saveProgress.removeAll()
+        self.overlayView.hidePlaybackIndicator()
         for disposable in self.saveDisposables.values {
             disposable.dispose()
         }
@@ -225,6 +258,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             self.favoritedOverrides.removeAll()
             self.savedMessageIds.removeAll()
             self.saveProgress.removeAll()
+            self.overlayView.hidePlaybackIndicator()
             for disposable in self.saveDisposables.values {
                 disposable.dispose()
             }
@@ -262,14 +296,28 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     }
 
     private func updatePlaybackState() {
-        if self.isAppeared, self.currentIndex >= 0, self.currentIndex < self.items.count {
-            self.loader.markWatched(self.items[self.currentIndex].messageId)
-        }
         for cell in self.collectionView.visibleCells {
             guard let feedCell = cell as? SwipeVideoFeedCell, let indexPath = self.collectionView.indexPath(for: feedCell) else {
                 continue
             }
             feedCell.setCurrent(indexPath.item == self.currentIndex && self.isAppeared)
+        }
+        self.scheduleWatchMark()
+    }
+
+    private func scheduleWatchMark() {
+        self.watchGeneration += 1
+        let generation = self.watchGeneration
+        guard self.isAppeared, self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let messageId = self.items[self.currentIndex].messageId
+        self.loader.markShown(messageId)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.watchGeneration == generation, self.isAppeared, self.currentIndex >= 0, self.currentIndex < self.items.count, self.items[self.currentIndex].messageId == messageId else {
+                return
+            }
+            self.loader.markWatched(messageId)
         }
     }
 
@@ -440,7 +488,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         let messageId = item.messageId
         let message = item.message
         let signal = enqueueMessages(account: self.context.account, peerId: self.context.account.peerId, messages: [
-            .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+            .forward(source: message.id, threadId: nil, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)
         ])
         let _ = (signal |> deliverOnMainQueue).startStandalone(next: { [weak self] _ in
             guard let self else {
@@ -563,11 +611,15 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         guard scrollView === self.collectionView, !self.items.isEmpty else {
             return
         }
+        guard !self.isUpdatingLayoutForRotation, scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating else {
+            return
+        }
         let height = max(1.0, self.collectionView.bounds.height)
         let rawIndex = Int(round((scrollView.contentOffset.y + scrollView.contentInset.top) / height))
         let index = max(0, min(self.items.count - 1, rawIndex))
         if index != self.currentIndex {
             self.currentIndex = index
+            self.overlayView.hidePlaybackIndicator()
             self.updatePlaybackState()
             self.updateOverlayForCurrentItem()
         }
@@ -601,12 +653,46 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         }
     }
 
-    public func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        collectionView.deselectItem(at: indexPath, animated: false)
-        if let feedCell = collectionView.cellForItem(at: indexPath) as? SwipeVideoFeedCell {
-            feedCell.togglePlayPause()
-            HapticFeedback().tap()
+    private func setChromeHidden(_ hidden: Bool) {
+        if self.isChromeHidden == hidden {
+            return
         }
+        self.isChromeHidden = hidden
+        self.overlayView.setChromeHidden(hidden)
+        self.statusBar.statusBarStyle = hidden ? .Hide : .White
+    }
+
+    @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
+        if CACurrentMediaTime() - self.lastTripleTapTimestamp < 0.5 {
+            return
+        }
+        self.setChromeHidden(!self.isChromeHidden)
+    }
+
+    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        let location = gesture.location(in: self.collectionView)
+        guard let indexPath = self.collectionView.indexPathForItem(at: location), let feedCell = self.collectionView.cellForItem(at: indexPath) as? SwipeVideoFeedCell, indexPath.item == self.currentIndex else {
+            return
+        }
+        let isPaused = feedCell.togglePlayPause()
+        self.overlayView.showPlaybackIndicator(isPaused: isPaused)
+        HapticFeedback().tap()
+    }
+
+    @objc private func handleTripleTap(_ gesture: UITapGestureRecognizer) {
+        self.lastTripleTapTimestamp = CACurrentMediaTime()
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        let isLiked = self.likeOverrides[item.messageId] ?? self.itemHasHeartReaction(item)
+        if !isLiked {
+            self.handleLike()
+        } else {
+            HapticFeedback().impact()
+        }
+        let location = gesture.location(in: self.overlayView)
+        self.overlayView.playLikeBurst(at: location)
     }
 
     public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
