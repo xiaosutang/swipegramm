@@ -465,15 +465,15 @@ final class SwipeVideoFeedLoader {
             self.onUpdate?(isReload)
             return
         }
-        let ids = refs.map { $0.id }
-        let signal = self.context.account.postbox.messagesAtIds(ids)
-        self.hydrateDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] messages in
+        let ids = Set(refs.map { $0.id })
+        let signal = self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Messages(ids: ids))
+        self.hydrateDisposable.set((signal |> deliverOnMainQueue).startStrict(next: { [weak self] engineMessages in
             guard let self else {
                 return
             }
             var messageById: [MessageId: Message] = [:]
-            for message in messages {
-                messageById[message.id] = message
+            for (id, message) in engineMessages {
+                messageById[id] = message._asMessage()
             }
             var hydratedItems: [SwipeVideoItem] = []
             var missingKeys = Set<String>()
