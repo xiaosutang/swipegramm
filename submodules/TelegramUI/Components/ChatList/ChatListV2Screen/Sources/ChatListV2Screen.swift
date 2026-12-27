@@ -33,6 +33,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     private let controlsHistoryPreload: Bool
 
     public var interceptPeerSelection: ((EnginePeer.Id, Int64?, EngineMessage.Id?) -> Bool)?
+    public var openSwipeVideoFeed: (() -> Void)?
     public var sideListMoreAction: ((UIView, ContextGesture?) -> Void)?
     public var subChatRemovalConfirmed: ((EnginePeer.Id, Int64) -> Void)?
     public var subChatRemovalUndone: ((EnginePeer.Id, Int64) -> Void)?

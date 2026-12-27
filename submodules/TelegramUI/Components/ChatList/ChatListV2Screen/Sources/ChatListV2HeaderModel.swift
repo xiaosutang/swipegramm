@@ -16,6 +16,18 @@ import ChatListUI
 import ChatTitleView
 import AvatarNode
 
+private func makeSwipeVideoNavButton(action: @escaping () -> Void) -> NavigationBarComponent.Button {
+    let image = UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium))?.withRenderingMode(.alwaysTemplate) ?? UIImage()
+    return NavigationBarComponent.Button(
+        id: "swipeVideo",
+        content: .image(image),
+        tint: .accent,
+        overflow: NavigationBarComponent.OverflowInfo(title: "短视频", iconName: nil, priority: 4, image: image),
+        action: { _ in action() },
+        accessibilityLabel: "短视频"
+    )
+}
+
 /// The header's per-location state (design section 4: `ChatListLocationContext` rewritten for v2, from the same
 /// signals): the title with the network status, proxy, lock and emoji status; the buttons (Edit/Done, Compose, the story
 /// camera, the proxy shield; the archive's menu); the selection toolbar's state; a forum's and Saved Messages' headers, and
@@ -40,6 +52,7 @@ final class ChatListV2HeaderModel {
     private(set) var chatTitleComponent: ChatTitleComponent?
     var leftButton: NavigationBarComponent.Button?
     var rightButton: NavigationBarComponent.Button?
+    var videoButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
     private(set) var toolbar: Toolbar?
@@ -48,6 +61,9 @@ final class ChatListV2HeaderModel {
         var result: [NavigationBarComponent.Button] = []
         if let rightButton = self.rightButton {
             result.append(rightButton)
+        }
+        if let videoButton = self.videoButton {
+            result.append(videoButton)
         }
         // No story button on Mac Catalyst, as on the old screen (`ChatListLocationContext.rightButtons`).
         #if !targetEnvironment(macCatalyst)
@@ -652,6 +668,7 @@ final class ChatListV2HeaderModel {
         if stateAndFilterId.state.editing {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
+                self.videoButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
             }
@@ -668,6 +685,7 @@ final class ChatListV2HeaderModel {
         } else if isReorderingTabs {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
+                self.videoButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
             }
@@ -715,6 +733,9 @@ final class ChatListV2HeaderModel {
                             self?.screen?.composePressed()
                         }
                     )
+                    self.videoButton = makeSwipeVideoNavButton(action: { [weak self] in
+                        self?.screen?.openSwipeVideoFeed?()
+                    })
                 }
                 
                 if isReorderingTabs {
@@ -762,6 +783,7 @@ final class ChatListV2HeaderModel {
                 }
             } else {
                 let screen = self.screen
+                self.videoButton = nil
                 self.rightButton = NavigationBarComponent.Button(id: "more",
                     content: .more,
                     action: { [weak screen] sourceView in
