@@ -97,6 +97,7 @@ extension ChatControllerImpl: EKEventEditViewDelegate {
                             return
                         }
                         let attributes: [EngineMessage.Attribute] = [
+                            ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false),
                             OutgoingScheduleInfoMessageAttribute(scheduleTime: result.time, repeatPeriod: result.repeatPeriod)
                         ]
                         let forwardMessage: EnqueueMessage = .forward(source: message.id, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)

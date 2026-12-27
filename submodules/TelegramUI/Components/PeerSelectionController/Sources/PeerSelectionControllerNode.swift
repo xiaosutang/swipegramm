@@ -136,6 +136,7 @@ final class PeerSelectionControllerNode: ASDisplayNode {
         hasContactSelector: Bool,
         hasGlobalSearch: Bool,
         forwardedMessageIds: [EngineMessage.Id],
+        initialForwardOptions: ChatInterfaceForwardOptionsState? = nil,
         hasTypeHeaders: Bool,
         requestPeerType: [ReplyMarkupButtonRequestPeerType]?,
         showPeerTypeRequirements: Bool = true,
@@ -168,7 +169,13 @@ final class PeerSelectionControllerNode: ASDisplayNode {
 
         self.presentationInterfaceState = ChatPresentationInterfaceState(chatWallpaper: .builtin(WallpaperSettings()), theme: self.presentationData.theme, preferredGlassType: .default, strings: self.presentationData.strings, dateTimeFormat: self.presentationData.dateTimeFormat, nameDisplayOrder: self.presentationData.nameDisplayOrder, limitsConfiguration: self.context.currentLimitsConfiguration.with { $0 }, fontSize: self.presentationData.chatFontSize, bubbleCorners: self.presentationData.chatBubbleCorners, accountPeerId: self.context.account.peerId, mode: .standard(.default), chatLocation: .peer(id: EnginePeer.Id(0)), subject: nil, greetingData: nil, pendingUnpinnedAllMessages: false, activeGroupCallInfo: nil, hasActiveGroupCall: false, threadData: nil, isGeneralThreadClosed: nil, replyMessage: nil, accountPeerColor: nil, businessIntro: nil)
 
-        self.presentationInterfaceState = self.presentationInterfaceState.updatedInterfaceState { $0.withUpdatedForwardMessageIds(forwardedMessageIds) }
+        self.presentationInterfaceState = self.presentationInterfaceState.updatedInterfaceState { state in
+            var state = state.withUpdatedForwardMessageIds(forwardedMessageIds)
+            if !forwardedMessageIds.isEmpty {
+                state = state.withUpdatedForwardOptionsState(initialForwardOptions ?? ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
+            }
+            return state
+        }
         self.presentationInterfaceStatePromise.set(self.presentationInterfaceState)
 
         if let _ = self.requestPeerType, showPeerTypeRequirements {
@@ -433,7 +440,7 @@ final class PeerSelectionControllerNode: ASDisplayNode {
         }, forwardMessages: { _ in
         }, updateForwardOptionsState: { [weak self] f in
             if let strongSelf = self {
-                strongSelf.updateChatPresentationInterfaceState(animated: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardOptionsState(f($0.forwardOptionsState ?? ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))) }) })
+                strongSelf.updateChatPresentationInterfaceState(animated: true, { $0.updatedInterfaceState({ $0.withUpdatedForwardOptionsState(f($0.forwardOptionsState ?? ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))) }) })
             }
         }, presentForwardOptions: { [weak self] sourceNode in
             guard let strongSelf = self else  {
@@ -447,7 +454,7 @@ final class PeerSelectionControllerNode: ASDisplayNode {
             let forwardOptions: Signal<ChatControllerSubject.ForwardOptions, NoError>
             forwardOptions = strongSelf.presentationInterfaceStatePromise.get()
             |> map { state -> ChatControllerSubject.ForwardOptions in
-                return ChatControllerSubject.ForwardOptions(hideNames: state.interfaceState.forwardOptionsState?.hideNames ?? false, hideCaptions: state.interfaceState.forwardOptionsState?.hideCaptions ?? false)
+                return ChatControllerSubject.ForwardOptions(hideNames: state.interfaceState.forwardOptionsState?.hideNames ?? true, hideCaptions: state.interfaceState.forwardOptionsState?.hideCaptions ?? false)
             }
             |> distinctUntilChanged
 

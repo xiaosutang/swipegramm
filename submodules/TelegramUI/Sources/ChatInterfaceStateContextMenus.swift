@@ -469,6 +469,12 @@ private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState
                     interfaceInteraction.forwardMessages([replacementMessage])
                     f(.dismissWithoutContent)
                 })))
+                actions.append(.action(ContextMenuActionItem(text: "\(chatPresentationInterfaceState.strings.Conversation_ContextMenuForward) (\(chatPresentationInterfaceState.strings.Conversation_ForwardOptions_ShowSendersName))", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    interfaceInteraction.forwardMessagesWithOptions([replacementMessage], ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))
+                    f(.dismissWithoutContent)
+                })))
             }
 
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReport, icon: { theme in
@@ -1995,6 +2001,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
                     interfaceInteraction.forwardMessages(selectAll || isImage ? messages : [message])
+                    f(.dismissWithoutContent)
+                })))
+                actions.append(.action(ContextMenuActionItem(text: "\(chatPresentationInterfaceState.strings.Conversation_ContextMenuForward) (\(chatPresentationInterfaceState.strings.Conversation_ForwardOptions_ShowSendersName))", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    interfaceInteraction.forwardMessagesWithOptions(selectAll || isImage ? messages : [message], ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false))
                     f(.dismissWithoutContent)
                 })))
             }

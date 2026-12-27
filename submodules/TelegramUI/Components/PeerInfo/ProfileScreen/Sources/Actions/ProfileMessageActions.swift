@@ -337,7 +337,7 @@ final class ProfileMessageActions: ProfileActionHandler {
             }
 
             var attributes: [EngineMessage.Attribute] = []
-            attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
+            attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames ?? true, hideCaptions: forwardOptions?.hideCaptions == true))
             result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
                 return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
             })
@@ -408,7 +408,7 @@ final class ProfileMessageActions: ProfileActionHandler {
                 self.router?.perform(.selectionDone)
 
                 let _ = (enqueueMessages(account: context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
-                    return .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+                    return .forward(source: id, threadId: nil, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)
                 })
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                     guard let self else {

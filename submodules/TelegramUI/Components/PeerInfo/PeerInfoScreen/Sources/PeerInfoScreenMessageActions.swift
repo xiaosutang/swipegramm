@@ -97,7 +97,7 @@ extension PeerInfoScreenNode {
                 }
                 
                 var attributes: [EngineMessage.Attribute] = []
-                attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
+                attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames ?? true, hideCaptions: forwardOptions?.hideCaptions == true))
                 
                 result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
                     return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
@@ -210,7 +210,7 @@ extension PeerInfoScreenNode {
                         strongSelf.performNavigationButtonAction?(.selectionDone, nil, nil)
                         
                         let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
-                            return .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+                            return .forward(source: id, threadId: nil, grouping: .auto, attributes: [ForwardOptionsMessageAttribute(hideNames: true, hideCaptions: false)], correlationId: nil)
                         })
                         |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                             if let strongSelf = self {

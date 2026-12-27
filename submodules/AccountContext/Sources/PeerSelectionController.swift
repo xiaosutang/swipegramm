@@ -93,6 +93,7 @@ public final class PeerSelectionControllerParams {
     public let multipleSelection: Bool
     public let multipleSelectionLimit: Int32?
     public let forwardedMessageIds: [EngineMessage.Id]
+    public let initialForwardOptions: ChatInterfaceForwardOptionsState?
     public let hasTypeHeaders: Bool
     public let selectForumThreads: Bool
     public let hasCreation: Bool
@@ -122,6 +123,7 @@ public final class PeerSelectionControllerParams {
         multipleSelection: Bool = false,
         multipleSelectionLimit: Int32? = nil,
         forwardedMessageIds: [EngineMessage.Id] = [],
+        initialForwardOptions: ChatInterfaceForwardOptionsState? = nil,
         hasTypeHeaders: Bool = false,
         selectForumThreads: Bool = false,
         hasCreation: Bool = false,
@@ -148,6 +150,7 @@ public final class PeerSelectionControllerParams {
         self.multipleSelection = multipleSelection
         self.multipleSelectionLimit = multipleSelectionLimit
         self.forwardedMessageIds = forwardedMessageIds
+        self.initialForwardOptions = initialForwardOptions
         self.hasTypeHeaders = hasTypeHeaders
         self.selectForumThreads = selectForumThreads
         self.hasCreation = hasCreation
