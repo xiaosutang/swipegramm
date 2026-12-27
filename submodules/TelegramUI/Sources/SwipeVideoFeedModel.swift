@@ -82,6 +82,7 @@ final class SwipeVideoFeedLoader {
     private var earliestIndices: [EnginePeer.Id: MessageIndex] = [:]
     private var hasMoreByPeer: [EnginePeer.Id: Bool] = [:]
     private var seenMessageIds = Set<MessageId>()
+    private var watchedMessageIds = Set<MessageId>()
     private var nextLocationId: Int32 = 0
 
     private let titlesDisposable = MetaDisposable()
@@ -105,6 +106,27 @@ final class SwipeVideoFeedLoader {
 
     func setSources(_ peerIds: [EnginePeer.Id]) {
         self.sourcePeerIds = peerIds
+    }
+
+    func markWatched(_ messageId: MessageId) {
+        self.watchedMessageIds.insert(messageId)
+    }
+
+    private func shuffledFeedItems(_ items: [SwipeVideoItem]) -> [SwipeVideoItem] {
+        let shuffled = items.shuffled()
+        guard !self.watchedMessageIds.isEmpty else {
+            return shuffled
+        }
+        var unseen: [SwipeVideoItem] = []
+        var watched: [SwipeVideoItem] = []
+        for item in shuffled {
+            if self.watchedMessageIds.contains(item.messageId) {
+                watched.append(item)
+            } else {
+                unseen.append(item)
+            }
+        }
+        return unseen + watched
     }
 
     func reload() {
@@ -175,8 +197,7 @@ final class SwipeVideoFeedLoader {
                     }
                 }
             }
-            allItems.sort(by: { $0.index > $1.index })
-            self.items = allItems
+            self.items = self.shuffledFeedItems(allItems)
             self.hasMore = self.hasMoreByPeer.values.contains(true)
             self.setLoading(false)
             self.onUpdate?(true)
@@ -234,8 +255,7 @@ final class SwipeVideoFeedLoader {
                 }
             }
             if !newItems.isEmpty {
-                self.items.append(contentsOf: newItems)
-                self.items.sort(by: { $0.index > $1.index })
+                self.items.append(contentsOf: self.shuffledFeedItems(newItems))
             }
             self.hasMore = self.hasMoreByPeer.values.contains(true)
             self.setLoading(false)

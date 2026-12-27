@@ -13,6 +13,7 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
     private let hostNode = ASDisplayNode()
     private var videoNode: UniversalVideoNode?
     private var messageId: MessageId?
+    private var videoDimensions: PixelDimensions?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -33,9 +34,42 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         let bounds = self.contentView.bounds
         self.hostNode.frame = bounds
         if let videoNode = self.videoNode, bounds.width > 0.0, bounds.height > 0.0 {
-            videoNode.frame = CGRect(origin: CGPoint(), size: bounds.size)
-            videoNode.updateLayout(size: bounds.size, actualSize: bounds.size, transition: .immediate)
+            let layout = self.aspectFitLayout(in: bounds)
+            videoNode.frame = layout.frame
+            videoNode.updateLayout(size: layout.frame.size, actualSize: layout.actualSize, transition: .immediate)
         }
+    }
+
+    private func aspectFitLayout(in bounds: CGRect) -> (frame: CGRect, actualSize: CGSize) {
+        let sourceWidth = CGFloat(self.videoDimensions?.width ?? 0)
+        let sourceHeight = CGFloat(self.videoDimensions?.height ?? 0)
+        let aspectRatio: CGFloat
+        if sourceWidth > 0.0 && sourceHeight > 0.0 {
+            aspectRatio = sourceWidth / sourceHeight
+        } else {
+            aspectRatio = 9.0 / 16.0
+        }
+
+        let boundsSize = bounds.size
+        let fittedSize: CGSize
+        if boundsSize.width / boundsSize.height > aspectRatio {
+            fittedSize = CGSize(width: boundsSize.height * aspectRatio, height: boundsSize.height)
+        } else {
+            fittedSize = CGSize(width: boundsSize.width, height: boundsSize.width / aspectRatio)
+        }
+        let frame = CGRect(
+            x: (boundsSize.width - fittedSize.width) / 2.0,
+            y: (boundsSize.height - fittedSize.height) / 2.0,
+            width: fittedSize.width,
+            height: fittedSize.height
+        )
+        let actualSize: CGSize
+        if sourceWidth > 0.0 && sourceHeight > 0.0 {
+            actualSize = CGSize(width: sourceWidth, height: sourceHeight)
+        } else {
+            actualSize = fittedSize
+        }
+        return (frame, actualSize)
     }
 
     func configure(context: AccountContext, item: SwipeVideoItem, isCurrent: Bool) {
@@ -45,6 +79,7 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         }
         self.clearVideo()
         self.messageId = item.messageId
+        self.videoDimensions = item.file.dimensions
 
         let message = item.message
         let file = item.file
@@ -76,8 +111,9 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
 
         let bounds = self.contentView.bounds
         if bounds.width > 0.0, bounds.height > 0.0 {
-            videoNode.frame = CGRect(origin: CGPoint(), size: bounds.size)
-            videoNode.updateLayout(size: bounds.size, actualSize: bounds.size, transition: .immediate)
+            let layout = self.aspectFitLayout(in: bounds)
+            videoNode.frame = layout.frame
+            videoNode.updateLayout(size: layout.frame.size, actualSize: layout.actualSize, transition: .immediate)
         }
         self.setCurrent(isCurrent)
     }
@@ -115,6 +151,7 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
             self.videoNode = nil
         }
         self.messageId = nil
+        self.videoDimensions = nil
     }
 
     override func prepareForReuse() {

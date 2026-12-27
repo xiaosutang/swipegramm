@@ -155,7 +155,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.collectionView.frame = bounds
         self.emptyLabel.frame = bounds
         self.overlayView.frame = bounds
-        self.overlayView.safeInsets = layout.safeInsets
+        var overlayInsets = layout.safeInsets
+        overlayInsets.bottom = layout.insets(options: [.input]).bottom + 16.0
+        self.overlayView.safeInsets = overlayInsets
 
         if self.lastLayoutSize != layout.size {
             self.lastLayoutSize = layout.size
@@ -245,6 +247,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     }
 
     private func updatePlaybackState() {
+        if self.isAppeared, self.currentIndex >= 0, self.currentIndex < self.items.count {
+            self.loader.markWatched(self.items[self.currentIndex].messageId)
+        }
         for cell in self.collectionView.visibleCells {
             guard let feedCell = cell as? SwipeVideoFeedCell, let indexPath = self.collectionView.indexPath(for: feedCell) else {
                 continue

@@ -160,24 +160,30 @@ final class SwipeVideoSourceListController: ViewController, UITableViewDataSourc
             immediatelyActivateMultipleSelection: true
         ))
         controller.multiplePeersSelected = { [weak self, weak controller] peers, _, _, _, _, _ in
-            controller?.dismiss()
             guard let self else {
+                controller?.dismiss()
                 return
             }
             self.sourceStore.add(peers.map { $0.id })
             self.reloadPeers()
             self.onUpdated()
+            controller?.dismiss()
         }
         controller.peerSelected = { [weak self, weak controller] peer, _ in
-            controller?.dismiss()
             guard let self else {
+                controller?.dismiss()
                 return
             }
             self.sourceStore.add([peer.id])
             self.reloadPeers()
             self.onUpdated()
+            controller?.dismiss()
         }
-        self.present(controller, in: .window(.root))
+        if let navigationController = self.navigationController as? NavigationController {
+            navigationController.pushViewController(controller)
+        } else {
+            self.present(controller, in: .window(.root))
+        }
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
