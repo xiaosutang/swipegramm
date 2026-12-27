@@ -18,6 +18,7 @@ public protocol ChatListController: ViewController {
     /// Set by a host that opens the list's threads itself (the chat side list). Called with the parent peer and thread a
     /// tap resolved to; returning true consumes the tap.
     var interceptPeerSelection: ((EnginePeer.Id, Int64?, EngineMessage.Id?) -> Bool)? { get set }
+    var openSwipeVideoFeed: (() -> Void)? { get set }
     
     var isSearchActive: Bool { get }
     func activateSearch(filter: ChatListSearchFilter, query: String?)

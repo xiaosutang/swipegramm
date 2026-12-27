@@ -85,7 +85,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public var chatListController: ChatListController?
     public var accountSettingsController: PeerInfoScreen?
     public var newsController: NewsScreen?
-    public var swipeVideoController: SwipeVideoFeedController?
     
     private var permissionsDisposable: Disposable?
     private var presentationDataDisposable: Disposable?
@@ -219,6 +218,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             chatListController.tabBarItem.badgeValue = sharedContext.switchingData.chatListBadge
             chatListController.tabBarItem.accessibilityValue = sharedContext.switchingData.chatListBadgeAccessibilityValue
         }
+        chatListController.openSwipeVideoFeed = { [weak self] in
+            self?.openSwipeVideoFeed()
+        }
         let callListController = CallListController(context: self.context, mode: .tab)
         // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
         let newsController = NewsScreen(context: self.context)
@@ -237,8 +239,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(newsController)
         }
         controllers.append(chatListController)
-        let swipeVideoController = SwipeVideoFeedController(context: self.context)
-        controllers.append(swipeVideoController)
         
         var restoreSettignsController: (ViewController & SettingsController)?
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
@@ -276,7 +276,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         self.callListController = callListController
         self.newsController = newsController
         self.chatListController = chatListController
-        self.swipeVideoController = swipeVideoController
         self.accountSettingsController = accountSettingsController
         self.rootTabController = tabBarController
         self.pushViewController(tabBarController, animated: false)
@@ -294,9 +293,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
-        if let swipeVideoController = self.swipeVideoController {
-            controllers.append(swipeVideoController)
-        }
         controllers.append(self.accountSettingsController!)
 
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
@@ -327,6 +323,20 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     public func openRootCompose() {
         self.chatListController?.activateCompose()
+    }
+    
+    public func openSwipeVideoFeed() {
+        guard let rootTabController = self.rootTabController else {
+            return
+        }
+        if let chatsIndex = rootTabController.controllers.firstIndex(where: { $0 is ChatListController }), rootTabController.selectedIndex != chatsIndex {
+            rootTabController.selectedIndex = chatsIndex
+        }
+        if let topController = self.viewControllers.last, topController !== rootTabController {
+            self.popToRoot(animated: false)
+        }
+        let controller = SwipeVideoFeedController(context: self.context)
+        self.pushViewController(controller, animated: true)
     }
     
     public func openRootCamera() {

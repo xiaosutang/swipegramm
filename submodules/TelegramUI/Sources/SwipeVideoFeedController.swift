@@ -20,6 +20,16 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private let collectionView: UICollectionView
     private lazy var overlayView: SwipeVideoFeedOverlayView = {
         let overlayView = SwipeVideoFeedOverlayView()
+        overlayView.onBack = { [weak self] in
+            if let navigationController = self?.navigationController {
+                let _ = navigationController.popViewController(animated: true)
+            } else {
+                self?.dismiss(animated: true, completion: nil)
+            }
+        }
+        overlayView.onToggleFullscreen = { [weak self] in
+            self?.handleToggleFullscreen()
+        }
         overlayView.onSourceTap = { [weak self] in
             self?.openSourceManagement()
         }
@@ -45,6 +55,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var isAppeared: Bool = false
     private var hasStartedLoading: Bool = false
     private var lastLayoutSize: CGSize = .zero
+    private var orientationMessageId: MessageId?
 
     private var likeOverrides: [MessageId: Bool] = [:]
     private var favoritedOverrides = Set<MessageId>()
@@ -67,7 +78,8 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
 
         super.init(navigationBarPresentationData: nil)
 
-        self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
+        self.statusBar.statusBarStyle = .White
+        self.supportedOrientations = ViewControllerSupportedOrientations(regularSize: .portrait, compactSize: .portrait)
         self.title = "短视频"
 
         self.tabBarItem.title = "短视频"
@@ -112,7 +124,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             }
             if presentationData.theme !== self.presentationData.theme {
                 self.presentationData = presentationData
-                self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
+                self.statusBar.statusBarStyle = .White
                 if self.isNodeLoaded {
                     self.overlayView.updatePresentationData(presentationData)
                 }
@@ -156,8 +168,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.emptyLabel.frame = bounds
         self.overlayView.frame = bounds
         var overlayInsets = layout.safeInsets
-        overlayInsets.bottom = layout.insets(options: [.input]).bottom + 16.0
+        overlayInsets.bottom = layout.safeInsets.bottom + 16.0
         self.overlayView.safeInsets = overlayInsets
+        self.overlayView.isFullscreenLandscape = layout.size.width > layout.size.height
 
         if self.lastLayoutSize != layout.size {
             self.lastLayoutSize = layout.size
@@ -174,6 +187,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
 
         self.isAppeared = false
         self.pausePlayback()
+        self.resetOrientationToPortrait()
     }
 
     override public func viewDidAppear(_ animated: Bool) {
@@ -186,6 +200,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             self.loader.reload()
         }
         self.updatePlaybackState()
+        self.updateOverlayForCurrentItem()
     }
 
     @objc private func handleRefresh() {
@@ -266,13 +281,80 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         }
     }
 
+    private func videoAspectRatio(for item: SwipeVideoItem?) -> CGFloat? {
+        guard let item, let dimensions = item.file.dimensions, dimensions.width > 0, dimensions.height > 0 else {
+            return nil
+        }
+        return CGFloat(dimensions.width) / CGFloat(dimensions.height)
+    }
+
+    private var isCurrentlyLandscape: Bool {
+        if let windowScene = self.view.window?.windowScene {
+            return windowScene.interfaceOrientation.isLandscape
+        }
+        return UIDevice.current.orientation.isLandscape
+    }
+
+    private func setSupportedOrientations(_ orientations: UIInterfaceOrientationMask) {
+        let supported = ViewControllerSupportedOrientations(regularSize: orientations, compactSize: orientations)
+        if self.supportedOrientations != supported {
+            self.supportedOrientations = supported
+            self.view.window?.layoutIfNeeded()
+        }
+    }
+
+    private func updateVideoOrientation(for item: SwipeVideoItem?) {
+        let aspectRatio = self.videoAspectRatio(for: item)
+        let isLandscapeVideo = (aspectRatio ?? 0.0) > 1.0
+        self.overlayView.videoAspectRatio = aspectRatio
+        let itemChanged = self.orientationMessageId != item?.messageId
+        self.orientationMessageId = item?.messageId
+        if isLandscapeVideo {
+            self.setSupportedOrientations(.allButUpsideDown)
+            if itemChanged && self.isCurrentlyLandscape {
+                self.context.sharedContext.applicationBindings.forceOrientation(.portrait)
+            }
+        } else {
+            self.setSupportedOrientations(.portrait)
+            if self.isCurrentlyLandscape {
+                self.context.sharedContext.applicationBindings.forceOrientation(.portrait)
+            }
+        }
+    }
+
+    private func resetOrientationToPortrait() {
+        self.setSupportedOrientations(.portrait)
+        if self.isCurrentlyLandscape {
+            self.context.sharedContext.applicationBindings.forceOrientation(.portrait)
+        }
+    }
+
+    private func handleToggleFullscreen() {
+        guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            return
+        }
+        let item = self.items[self.currentIndex]
+        guard (self.videoAspectRatio(for: item) ?? 0.0) > 1.0 else {
+            return
+        }
+        if self.isCurrentlyLandscape {
+            self.setSupportedOrientations(.portrait)
+            self.context.sharedContext.applicationBindings.forceOrientation(.portrait)
+        } else {
+            self.setSupportedOrientations(.allButUpsideDown)
+            self.context.sharedContext.applicationBindings.forceOrientation(.landscapeRight)
+        }
+    }
+
     private func updateOverlayForCurrentItem() {
         guard self.currentIndex >= 0, self.currentIndex < self.items.count else {
+            self.updateVideoOrientation(for: nil)
             self.overlayView.update(sourceTitle: "", caption: "", isLiked: false, isFavorited: false)
             self.overlayView.updateSaveState(progress: nil, isSaved: false)
             return
         }
         let item = self.items[self.currentIndex]
+        self.updateVideoOrientation(for: item)
         let isLiked = self.likeOverrides[item.messageId] ?? self.itemHasHeartReaction(item)
         let isFavorited = self.favoritedOverrides.contains(item.messageId)
         self.overlayView.update(sourceTitle: item.sourceTitle, caption: item.caption, isLiked: isLiked, isFavorited: isFavorited)

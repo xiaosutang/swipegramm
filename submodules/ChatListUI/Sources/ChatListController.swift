@@ -154,6 +154,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     private var dismissSearchOnDisappear = false
     public var onDidAppear: (() -> Void)?
     public var interceptPeerSelection: ((EnginePeer.Id, Int64?, EngineMessage.Id?) -> Bool)?
+    public var openSwipeVideoFeed: (() -> Void)?
     /// The user confirmed removing a sub-chat from this list (its parent, its thread); the removal itself waits for
     /// its Undo toast.
     public var subChatRemovalConfirmed: ((EnginePeer.Id, Int64) -> Void)?
@@ -446,6 +447,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                             self?.composePressed()
                         }
                     )
+                    self.primaryContext?.videoButton = makeSwipeVideoNavButton(action: { [weak self] in
+                        self?.openSwipeVideoFeed?()
+                    })
                     
                     //let backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.DialogList_Title, style: .plain, target: nil, action: nil)
                     //backBarButtonItem.accessibilityLabel = self.presentationData.strings.Common_Back
@@ -7160,6 +7164,18 @@ public func chatListHeaderOverflowInfo(strings: PresentationStrings) -> [AnyHash
     ]
 }
 
+private func makeSwipeVideoNavButton(action: @escaping () -> Void) -> NavigationBarComponent.Button {
+    let image = UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium))?.withRenderingMode(.alwaysTemplate) ?? UIImage()
+    return NavigationBarComponent.Button(
+        id: "swipeVideo",
+        content: .image(image),
+        tint: .accent,
+        overflow: NavigationBarComponent.OverflowInfo(title: "短视频", iconName: nil, priority: 4, image: image),
+        action: { _ in action() },
+        accessibilityLabel: "短视频"
+    )
+}
+
 private final class ChatListLocationContext {
     let context: AccountContext
     let location: ChatListControllerLocation
@@ -7180,6 +7196,7 @@ private final class ChatListLocationContext {
     
     var leftButton: NavigationBarComponent.Button?
     var rightButton: NavigationBarComponent.Button?
+    var videoButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
     
@@ -7187,6 +7204,9 @@ private final class ChatListLocationContext {
         var result: [NavigationBarComponent.Button] = []
         if let rightButton = self.rightButton {
             result.append(rightButton)
+        }
+        if let videoButton = self.videoButton {
+            result.append(videoButton)
         }
         #if !targetEnvironment(macCatalyst)
         if let storyButton = self.storyButton {
@@ -7622,6 +7642,7 @@ private final class ChatListLocationContext {
         if stateAndFilterId.state.editing {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
+                self.videoButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
             }
@@ -7638,6 +7659,7 @@ private final class ChatListLocationContext {
         } else if isReorderingTabs {
             if case .chatList(.root) = self.location {
                 self.rightButton = nil
+                self.videoButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
             }
@@ -7685,6 +7707,9 @@ private final class ChatListLocationContext {
                             self?.parentController?.composePressed()
                         }
                     )
+                    self.videoButton = makeSwipeVideoNavButton(action: { [weak self] in
+                        self?.parentController?.openSwipeVideoFeed?()
+                    })
                 }
                 
                 if isReorderingTabs {
@@ -7732,6 +7757,7 @@ private final class ChatListLocationContext {
                 }
             } else {
                 let parentController = self.parentController
+                self.videoButton = nil
                 self.rightButton = NavigationBarComponent.Button(id: "more",
                     content: .more,
                     action: { [weak parentController] sourceView in

@@ -108,7 +108,103 @@ final class SwipeGlassButton: UIControl {
     }
 }
 
+final class SwipeGlassPillButton: UIControl {
+    private let effectView: UIVisualEffectView
+    private let iconView: UIImageView
+    private let titleLabel: UILabel
+    private let iconSize: CGFloat = 16.0
+    private let horizontalPadding: CGFloat = 14.0
+    private let iconTitleSpacing: CGFloat = 6.0
+
+    var onTap: (() -> Void)?
+
+    init(iconName: String, title: String) {
+        if #available(iOS 26.0, *) {
+            self.effectView = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        } else {
+            self.effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        }
+        self.iconView = UIImageView()
+        self.titleLabel = UILabel()
+
+        super.init(frame: .zero)
+
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = .button
+
+        self.effectView.isUserInteractionEnabled = false
+        self.effectView.clipsToBounds = true
+        self.addSubview(self.effectView)
+
+        self.iconView.contentMode = .center
+        self.iconView.tintColor = .white
+        self.effectView.contentView.addSubview(self.iconView)
+
+        self.titleLabel.font = .systemFont(ofSize: 14.0, weight: .semibold)
+        self.titleLabel.textColor = .white
+        self.titleLabel.text = title
+        self.effectView.contentView.addSubview(self.titleLabel)
+
+        self.setContent(iconName: iconName, title: title)
+        self.addTarget(self, action: #selector(self.handleTap), for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            self.alpha = self.isHighlighted ? 0.7 : 1.0
+        }
+    }
+
+    func setContent(iconName: String, title: String) {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .semibold)
+        self.iconView.image = UIImage(systemName: iconName, withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
+        self.titleLabel.text = title
+        self.accessibilityLabel = title
+        self.setNeedsLayout()
+    }
+
+    func preferredSize() -> CGSize {
+        let width = ceil(self.horizontalPadding * 2.0 + self.iconSize + self.iconTitleSpacing + self.titleWidth())
+        return CGSize(width: max(96.0, width), height: 40.0)
+    }
+
+    private func titleWidth() -> CGFloat {
+        let font = self.titleLabel.font ?? UIFont.systemFont(ofSize: 14.0, weight: .semibold)
+        let text = self.titleLabel.text ?? ""
+        let size = (text as NSString).size(withAttributes: [NSAttributedString.Key.font: font])
+        return ceil(size.width)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        let bounds = self.bounds
+        self.effectView.frame = bounds
+        self.effectView.layer.cornerRadius = bounds.height / 2.0
+
+        let titleWidth = self.titleWidth()
+        let contentWidth = self.iconSize + self.iconTitleSpacing + titleWidth
+        let startX = floor((bounds.width - contentWidth) / 2.0)
+        self.iconView.frame = CGRect(x: startX, y: floor((bounds.height - self.iconSize) / 2.0), width: self.iconSize, height: self.iconSize)
+        self.titleLabel.frame = CGRect(x: startX + self.iconSize + self.iconTitleSpacing, y: 0.0, width: titleWidth, height: bounds.height)
+    }
+
+    @objc private func handleTap() {
+        self.onTap?()
+    }
+
+    func updateAppearance(presentationData: PresentationData) {
+        self.effectView.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
+    }
+}
+
 final class SwipeVideoFeedOverlayView: UIView {
+    var onBack: (() -> Void)?
+    var onToggleFullscreen: (() -> Void)?
     var onSourceTap: (() -> Void)?
     var onLike: (() -> Void)?
     var onFavorite: (() -> Void)?
@@ -123,15 +219,36 @@ final class SwipeVideoFeedOverlayView: UIView {
         }
     }
 
+    var videoAspectRatio: CGFloat? {
+        didSet {
+            if self.videoAspectRatio != oldValue {
+                self.updateFullscreenButtonVisibility()
+                self.setNeedsLayout()
+            }
+        }
+    }
+
+    var isFullscreenLandscape: Bool = false {
+        didSet {
+            if self.isFullscreenLandscape != oldValue {
+                self.updateFullscreenButtonContent()
+                self.setNeedsLayout()
+            }
+        }
+    }
+
     private let topGradientLayer = CAGradientLayer()
     private let bottomGradientLayer = CAGradientLayer()
+    private let backButton = SwipeGlassButton(iconName: "chevron.left", pointSize: 20.0, diameter: 44.0)
     private let sourceButton = SwipeGlassButton(iconName: "slider.horizontal.3", pointSize: 18.0, diameter: 44.0)
+    private let fullscreenButton = SwipeGlassPillButton(iconName: "arrow.up.left.and.arrow.down.right", title: "全屏观看")
     private let likeButton = SwipeGlassButton(iconName: "heart", pointSize: 21.0)
     private let favoriteButton = SwipeGlassButton(iconName: "bookmark", pointSize: 21.0)
     private let commentButton = SwipeGlassButton(iconName: "bubble.right.fill", pointSize: 19.0)
     private let saveButton = SwipeGlassButton(iconName: "square.and.arrow.down", pointSize: 20.0)
     private let sourceLabel = UILabel()
     private let captionLabel = UILabel()
+    private var isContentVisible: Bool = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -168,23 +285,29 @@ final class SwipeVideoFeedOverlayView: UIView {
         self.captionLabel.layer.shadowOffset = CGSize(width: 0.0, height: 1.0)
         self.addSubview(self.captionLabel)
 
+        self.addSubview(self.backButton)
         self.addSubview(self.sourceButton)
         self.addSubview(self.likeButton)
         self.addSubview(self.favoriteButton)
         self.addSubview(self.commentButton)
         self.addSubview(self.saveButton)
+        self.addSubview(self.fullscreenButton)
+        self.fullscreenButton.isHidden = true
 
+        self.backButton.accessibilityLabel = "返回"
         self.sourceButton.accessibilityLabel = "来源管理"
         self.likeButton.accessibilityLabel = "点赞"
         self.favoriteButton.accessibilityLabel = "收藏"
         self.commentButton.accessibilityLabel = "评论"
         self.saveButton.accessibilityLabel = "保存到相册"
 
+        self.backButton.onTap = { [weak self] in self?.onBack?() }
         self.sourceButton.onTap = { [weak self] in self?.onSourceTap?() }
         self.likeButton.onTap = { [weak self] in self?.onLike?() }
         self.favoriteButton.onTap = { [weak self] in self?.onFavorite?() }
         self.commentButton.onTap = { [weak self] in self?.onComment?() }
         self.saveButton.onTap = { [weak self] in self?.onSave?() }
+        self.fullscreenButton.onTap = { [weak self] in self?.onToggleFullscreen?() }
     }
 
     required init?(coder: NSCoder) {
@@ -209,8 +332,26 @@ final class SwipeVideoFeedOverlayView: UIView {
         self.topGradientLayer.frame = CGRect(x: 0.0, y: 0.0, width: size.width, height: topBarHeight)
         self.bottomGradientLayer.frame = CGRect(x: 0.0, y: size.height * 0.55, width: size.width, height: size.height * 0.45)
 
+        let backSize = self.backButton.bounds.size
+        self.backButton.frame = CGRect(x: safeInsets.left + 16.0, y: safeInsets.top + 12.0, width: backSize.width, height: backSize.height)
+
         let sourceSize = self.sourceButton.bounds.size
         self.sourceButton.frame = CGRect(x: size.width - safeInsets.right - 16.0 - sourceSize.width, y: safeInsets.top + 12.0, width: sourceSize.width, height: sourceSize.height)
+
+        if let aspectRatio = self.videoAspectRatio, aspectRatio > 1.0 {
+            let fullscreenSize = self.fullscreenButton.preferredSize()
+            let boundsAspect = size.width / max(1.0, size.height)
+            let fittedSize: CGSize
+            if boundsAspect > aspectRatio {
+                fittedSize = CGSize(width: size.height * aspectRatio, height: size.height)
+            } else {
+                fittedSize = CGSize(width: size.width, height: size.width / aspectRatio)
+            }
+            let videoMaxY = (size.height + fittedSize.height) / 2.0
+            let maxY = size.height - safeInsets.bottom - fullscreenSize.height
+            let buttonY = max(0.0, min(videoMaxY + 16.0, maxY))
+            self.fullscreenButton.frame = CGRect(x: floor((size.width - fullscreenSize.width) / 2.0), y: buttonY, width: fullscreenSize.width, height: fullscreenSize.height)
+        }
 
         let buttonSize: CGFloat = 48.0
         let buttonSpacing: CGFloat = 18.0
@@ -234,6 +375,7 @@ final class SwipeVideoFeedOverlayView: UIView {
     }
 
     func setContentVisible(_ visible: Bool) {
+        self.isContentVisible = visible
         self.sourceLabel.isHidden = !visible
         self.captionLabel.isHidden = !visible
         self.likeButton.isHidden = !visible
@@ -241,6 +383,20 @@ final class SwipeVideoFeedOverlayView: UIView {
         self.commentButton.isHidden = !visible
         self.saveButton.isHidden = !visible
         self.bottomGradientLayer.isHidden = !visible
+        self.updateFullscreenButtonVisibility()
+    }
+
+    private func updateFullscreenButtonVisibility() {
+        let visible = self.isContentVisible && (self.videoAspectRatio ?? 0.0) > 1.0
+        self.fullscreenButton.isHidden = !visible
+    }
+
+    private func updateFullscreenButtonContent() {
+        if self.isFullscreenLandscape {
+            self.fullscreenButton.setContent(iconName: "arrow.down.right.and.arrow.up.left", title: "退出全屏")
+        } else {
+            self.fullscreenButton.setContent(iconName: "arrow.up.left.and.arrow.down.right", title: "全屏观看")
+        }
     }
 
     func update(sourceTitle: String, caption: String, isLiked: Bool, isFavorited: Bool) {
@@ -268,9 +424,10 @@ final class SwipeVideoFeedOverlayView: UIView {
     }
 
     func updatePresentationData(_ presentationData: PresentationData) {
-        let buttons: [SwipeGlassButton] = [self.sourceButton, self.likeButton, self.favoriteButton, self.commentButton, self.saveButton]
+        let buttons: [SwipeGlassButton] = [self.backButton, self.sourceButton, self.likeButton, self.favoriteButton, self.commentButton, self.saveButton]
         for button in buttons {
             button.updateAppearance(presentationData: presentationData)
         }
+        self.fullscreenButton.updateAppearance(presentationData: presentationData)
     }
 }
