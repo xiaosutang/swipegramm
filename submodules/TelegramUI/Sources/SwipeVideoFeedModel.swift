@@ -190,7 +190,9 @@ final class SwipeVideoFeedLoader {
         }
         self.watchedKeys.append(key)
         if self.watchedKeys.count > SwipeVideoFeedLoader.maxWatchedKeys {
-            let removed = self.watchedKeys.removeFirst(self.watchedKeys.count - SwipeVideoFeedLoader.maxWatchedKeys)
+            let overflow = self.watchedKeys.count - SwipeVideoFeedLoader.maxWatchedKeys
+            let removed = Array(self.watchedKeys.prefix(overflow))
+            self.watchedKeys.removeFirst(overflow)
             for removedKey in removed {
                 self.watchedKeySet.remove(removedKey)
             }
@@ -206,7 +208,9 @@ final class SwipeVideoFeedLoader {
         self.recentlyShownKeySet.insert(key)
         self.recentlyShownKeys.append(key)
         if self.recentlyShownKeys.count > SwipeVideoFeedLoader.maxRecentlyShownKeys {
-            let removed = self.recentlyShownKeys.removeFirst(self.recentlyShownKeys.count - SwipeVideoFeedLoader.maxRecentlyShownKeys)
+            let overflow = self.recentlyShownKeys.count - SwipeVideoFeedLoader.maxRecentlyShownKeys
+            let removed = Array(self.recentlyShownKeys.prefix(overflow))
+            self.recentlyShownKeys.removeFirst(overflow)
             for removedKey in removed {
                 self.recentlyShownKeySet.remove(removedKey)
             }

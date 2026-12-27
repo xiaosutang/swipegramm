@@ -386,7 +386,7 @@ extension ChatControllerImpl {
                     }
                     
                     var correlationIds: [Int64] = []
-                    let forwardAttributes: [MessageAttribute] = [ForwardOptionsMessageAttribute(hideNames: options?.hideNames ?? true, hideCaptions: options?.hideCaptions == true)]
+                    let forwardAttributes: [EngineMessage.Attribute] = [ForwardOptionsMessageAttribute(hideNames: options?.hideNames ?? true, hideCaptions: options?.hideCaptions == true)]
                     let mappedMessages = messages.map { message -> EnqueueMessage in
                         let correlationId = Int64.random(in: Int64.min ... Int64.max)
                         correlationIds.append(correlationId)
