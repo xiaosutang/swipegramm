@@ -123,7 +123,7 @@ final class SwipeLikedVideosController: ViewController, UITableViewDataSource, U
         guard !self.likedStore.items.isEmpty else {
             return
         }
-        self.push(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: nil)))
+        self.pushScreen(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: nil)))
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
@@ -176,10 +176,10 @@ final class SwipeLikedVideosController: ViewController, UITableViewDataSource, U
             return
         }
         let group = self.groups[indexPath.row]
-        self.push(SwipeLikedMonthController(context: self.context, monthStart: group.monthStart, monthTitle: group.title))
+        self.pushScreen(SwipeLikedMonthController(context: self.context, monthStart: group.monthStart, monthTitle: group.title))
     }
 
-    private func push(_ controller: ViewController) {
+    private func pushScreen(_ controller: ViewController) {
         if let navigationController = self.navigationController as? NavigationController {
             navigationController.pushViewController(controller)
         } else {
@@ -362,7 +362,7 @@ final class SwipeLikedMonthController: ViewController, UICollectionViewDataSourc
         guard !self.items.isEmpty else {
             return
         }
-        self.push(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: self.monthStart)))
+        self.pushScreen(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: self.monthStart)))
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -382,10 +382,10 @@ final class SwipeLikedMonthController: ViewController, UICollectionViewDataSourc
             return
         }
         let item = self.items[indexPath.item]
-        self.push(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: self.monthStart), startMessageId: item.messageId))
+        self.pushScreen(SwipeVideoFeedController(context: self.context, mode: .liked(monthStart: self.monthStart), startMessageId: item.messageId))
     }
 
-    private func push(_ controller: ViewController) {
+    private func pushScreen(_ controller: ViewController) {
         if let navigationController = self.navigationController as? NavigationController {
             navigationController.pushViewController(controller)
         } else {
@@ -395,13 +395,14 @@ final class SwipeLikedMonthController: ViewController, UICollectionViewDataSourc
 }
 
 final class SwipeLikedVideoGridCell: UICollectionViewCell {
-    private let imageNode = ASImageNode()
+    private let imageNode = TransformImageNode()
     private let placeholderView = UIView()
     private let gradientLayer = CAGradientLayer()
     private let playIconView = UIImageView()
     private let titleLabel = UILabel()
     private let captionLabel = UILabel()
     private var currentKey: String?
+    private var currentImageSize: CGSize = CGSize(width: 1.0, height: 1.0)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -450,6 +451,11 @@ final class SwipeLikedVideoGridCell: UICollectionViewCell {
         let bounds = self.contentView.bounds
         self.placeholderView.frame = bounds
         self.imageNode.frame = bounds
+        if bounds.width > 0.0 && bounds.height > 0.0 {
+            let imageSize = self.currentImageSize.aspectFilled(bounds.size)
+            let apply = self.imageNode.asyncLayout()(TransformImageArguments(corners: ImageCorners(), imageSize: imageSize, boundingSize: bounds.size, intrinsicInsets: UIEdgeInsets()))
+            apply()
+        }
         self.gradientLayer.frame = bounds
 
         let playSize: CGFloat = 40.0
@@ -465,16 +471,21 @@ final class SwipeLikedVideoGridCell: UICollectionViewCell {
         super.prepareForReuse()
 
         self.currentKey = nil
-        self.imageNode.image = nil
+        self.imageNode.reset()
         self.titleLabel.text = nil
         self.captionLabel.text = nil
     }
 
     func configure(context: AccountContext, item: SwipeVideoItem) {
         let key = "\(item.messageId.peerId.toInt64()):\(item.messageId.namespace):\(item.messageId.id)"
+        if let dimensions = item.file.dimensions, dimensions.width > 0, dimensions.height > 0 {
+            self.currentImageSize = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
+        } else {
+            self.currentImageSize = CGSize(width: 1.0, height: 1.0)
+        }
         if self.currentKey != key {
             self.currentKey = key
-            self.imageNode.image = nil
+            self.imageNode.reset()
             let fileReference: FileMediaReference = .message(message: MessageReference(item.message), media: item.file)
             self.imageNode.setSignal(chatMessageVideoThumbnail(account: context.account, userLocation: .peer(item.message.id.peerId), fileReference: fileReference), attemptSynchronously: false)
         }

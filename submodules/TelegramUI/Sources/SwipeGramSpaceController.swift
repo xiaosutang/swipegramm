@@ -194,14 +194,14 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         }
         switch indexPath.row {
         case 0:
-            self.push(SwipeVideoFeedController(context: self.context))
+            self.pushScreen(SwipeVideoFeedController(context: self.context))
         case 1:
-            self.push(SwipeLikedVideosController(context: self.context))
+            self.pushScreen(SwipeLikedVideosController(context: self.context))
         default:
             let controller = SwipeVideoSourceListController(context: self.context, sourceStore: self.sourceStore, onUpdated: { [weak self] in
                 self?.tableView.reloadData()
             })
-            self.push(controller)
+            self.pushScreen(controller)
         }
     }
 
@@ -217,7 +217,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         HapticFeedback().tap()
     }
 
-    private func push(_ controller: ViewController) {
+    private func pushScreen(_ controller: ViewController) {
         if let navigationController = self.navigationController as? NavigationController {
             navigationController.pushViewController(controller)
         } else {
