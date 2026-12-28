@@ -10,7 +10,9 @@ public enum SearchPeerMembersScope {
 }
 
 public func searchPeerMembers(context: AccountContext, peerId: EnginePeer.Id, chatLocation: ChatLocation, query: String, scope: SearchPeerMembersScope) -> Signal<[EnginePeer], NoError> {
-    let normalizedQuery = query.lowercased()
+    let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let usernameQuery = trimmedQuery.hasPrefix("@") ? String(trimmedQuery.dropFirst()) : trimmedQuery
+    let normalizedQuery = usernameQuery.lowercased()
     let transformedQuery = postboxTransformedString(normalizedQuery as NSString, true, false) ?? normalizedQuery
     
     if peerId.namespace == Namespaces.Peer.CloudChannel {
@@ -32,8 +34,11 @@ public func searchPeerMembers(context: AccountContext, peerId: EnginePeer.Id, ch
                                     if participant.peer.indexName.matchesByTokens(normalizedQuery) || participant.peer.indexName.matchesByTokens(transformedQuery) {
                                         return participant.peer
                                     }
-                                    if let addressName = participant.peer.addressName, addressName.lowercased().hasPrefix(normalizedQuery) || addressName.lowercased().hasPrefix(transformedQuery) {
-                                        return participant.peer
+                                    if let addressName = participant.peer.addressName {
+                                        let lower = addressName.lowercased()
+                                        if lower == normalizedQuery || lower == transformedQuery || lower.hasPrefix(normalizedQuery) || lower.hasPrefix(transformedQuery) {
+                                            return participant.peer
+                                        }
                                     }
                                     
                                     return nil
@@ -94,30 +99,48 @@ public func searchPeerMembers(context: AccountContext, peerId: EnginePeer.Id, ch
             case .mention:
                 return .single(result)
             case .memberSuggestion:
-                return context.engine.data.get(
-                    TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)
-                )
-                |> map { peer -> [EnginePeer] in
-                    var result = result
-                    if isReady {
-                        if case let .channel(channel) = peer, case .group = channel.info {
-                            var matches = false
-                            if normalizedQuery.isEmpty {
-                                matches = true
-                            } else {
-                                if channel.indexName.matchesByTokens(normalizedQuery) || channel.indexName.matchesByTokens(transformedQuery) {
+                let baseResult: Signal<[EnginePeer], NoError>
+                if result.isEmpty && query.hasPrefix("@") && !normalizedQuery.isEmpty {
+                    baseResult = context.engine.peers.resolvePeerByName(name: normalizedQuery, referrer: nil)
+                    |> map { resolved -> [EnginePeer] in
+                        if case let .result(peer?) = resolved, case .user = peer {
+                            return [peer]
+                        }
+                        return []
+                    }
+                } else {
+                    baseResult = .single(result)
+                }
+                return baseResult
+                |> mapToSignal { result -> Signal<[EnginePeer], NoError> in
+                    return context.engine.data.get(
+                        TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)
+                    )
+                    |> map { peer -> [EnginePeer] in
+                        var result = result
+                        if isReady {
+                            if case let .channel(channel) = peer, case .group = channel.info {
+                                var matches = false
+                                if normalizedQuery.isEmpty {
                                     matches = true
+                                } else {
+                                    if channel.indexName.matchesByTokens(normalizedQuery) || channel.indexName.matchesByTokens(transformedQuery) {
+                                        matches = true
+                                    }
+                                    if let addressName = channel.addressName {
+                                        let lower = addressName.lowercased()
+                                        if lower == normalizedQuery || lower == transformedQuery || lower.hasPrefix(normalizedQuery) || lower.hasPrefix(transformedQuery) {
+                                            matches = true
+                                        }
+                                    }
                                 }
-                                if let addressName = channel.addressName, addressName.lowercased().hasPrefix(normalizedQuery) || addressName.lowercased().hasPrefix(transformedQuery) {
-                                    matches = true
+                                if matches {
+                                    result.insert(.channel(channel), at: 0)
                                 }
-                            }
-                            if matches {
-                                result.insert(.channel(channel), at: 0)
                             }
                         }
+                        return result
                     }
-                    return result
                 }
             }
         }

@@ -1,4 +1,5 @@
 import Foundation
+import Postbox
 import UIKit
 import Display
 import AccountContext
@@ -901,6 +902,17 @@ extension PeerInfoScreenNode {
                                 })))
                             }
                         }
+                        let localBlocked = SwipeGramSettings.isUserBlocked(user.id.toInt64())
+                        items.append(.action(ContextMenuActionItem(text: localBlocked ? "取消屏蔽对方发言" : "屏蔽对方所有发言", icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.dismissWithoutContent)
+                            let newValue = !localBlocked
+                            SwipeGramSettings.setUserBlocked(user.id.toInt64(), blocked: newValue)
+                            if let strongSelf = self {
+                                strongSelf.controller?.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .universal(animation: "anim_banned", scale: 0.066, colors: [:], title: newValue ? "已屏蔽对方所有发言" : "已取消屏蔽对方发言", text: "", customUndoText: nil, timeout: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), in: .current)
+                            }
+                        })))
                     } else if strongSelf.peerId.namespace == Namespaces.Peer.SecretChat && data.isContact {
                         if let cachedData = data.cachedData as? CachedUserData, cachedData.isBlocked {
                         } else {

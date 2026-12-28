@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreText
 
 public struct Font {
     public enum Design {
@@ -130,6 +131,25 @@ public struct Font {
                 return "heavy"
             }
         }
+
+        var faceScore: Int {
+            switch self {
+            case .thin:
+                return 1
+            case .light:
+                return 2
+            case .regular:
+                return 3
+            case .medium:
+                return 4
+            case .semibold:
+                return 5
+            case .bold:
+                return 6
+            case .heavy:
+                return 7
+            }
+        }
     }
     
     private final class Cache {
@@ -168,28 +188,38 @@ public struct Font {
     private static let customFontLock = NSLock()
     private static var customFontDescriptor: UIFontDescriptor?
     private static var customFontIdentifier: String = ""
+    private static var customFontFamilyName: String?
+    private static var customFontFaceNames: [String] = []
     
     public static func setCustomFont(name: String?) {
         var descriptor: UIFontDescriptor?
         var identifier = ""
+        var familyName: String?
+        var faceNames: [String] = []
         if let name, !name.isEmpty, let font = UIFont(name: name, size: 17.0) {
             descriptor = font.fontDescriptor
             identifier = name
+            familyName = font.familyName
+            if let familyName, !familyName.isEmpty {
+                faceNames = UIFont.fontNames(forFamilyName: familyName)
+            }
         }
         customFontLock.lock()
         customFontDescriptor = descriptor
         customFontIdentifier = identifier
+        customFontFamilyName = familyName
+        customFontFaceNames = faceNames
         customFontLock.unlock()
         cache.removeAll()
     }
     
-    private static func customFontSnapshot() -> (UIFontDescriptor, String)? {
+    private static func customFontSnapshot() -> (UIFontDescriptor, String, String?, [String])? {
         customFontLock.lock()
         defer {
             customFontLock.unlock()
         }
         if let descriptor = customFontDescriptor {
-            return (descriptor, customFontIdentifier)
+            return (descriptor, customFontIdentifier, customFontFamilyName, customFontFaceNames)
         }
         return nil
     }
@@ -201,23 +231,117 @@ public struct Font {
         }
         return customFontDescriptor != nil
     }
+
+    private static func faceWeightScore(_ name: String) -> Int {
+        let lower = name.lowercased()
+        if lower.contains("extrabold") || lower.contains("ultrabold") || lower.contains("heavy") || lower.contains("black") {
+            return 7
+        }
+        if lower.contains("semibold") || lower.contains("demibold") {
+            return 5
+        }
+        if lower.contains("bold") {
+            return 6
+        }
+        if lower.contains("medium") {
+            return 4
+        }
+        if lower.contains("light") {
+            return 2
+        }
+        if lower.contains("thin") || lower.contains("hairline") || lower.contains("ultralight") {
+            return 1
+        }
+        if lower.contains("regular") || lower.contains("normal") || lower.contains("book") || lower.contains("roman") || lower.contains("text") {
+            return 3
+        }
+        return 3
+    }
+
+    private static func faceIsItalic(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.contains("italic") || lower.contains("oblique")
+    }
+
+    private static func faceWidthScore(_ name: String) -> Int {
+        let lower = name.lowercased()
+        if lower.contains("expanded") || lower.contains("extended") {
+            return 1
+        }
+        if lower.contains("condensed") || lower.contains("compressed") || lower.contains("narrow") {
+            return -1
+        }
+        return 0
+    }
+
+    private static func bestCustomFontFace(faceNames: [String], weight: Weight, width: Width, traits: Traits) -> (name: String, isItalic: Bool)? {
+        guard !faceNames.isEmpty else {
+            return nil
+        }
+        let wantsItalic = traits.contains(.italic)
+        let targetWeight = weight.faceScore
+        let targetWidth: Int
+        switch width {
+        case .standard:
+            targetWidth = 0
+        case .condensed, .compressed:
+            targetWidth = -1
+        case .expanded:
+            targetWidth = 1
+        }
+        var bestName: String?
+        var bestIsItalic = false
+        var bestScore = Int.max
+        for name in faceNames {
+            let isItalic = faceIsItalic(name)
+            var score = abs(faceWeightScore(name) - targetWeight)
+            if isItalic != wantsItalic {
+                score += wantsItalic ? 6 : 4
+            }
+            let faceWidth = faceWidthScore(name)
+            if faceWidth != targetWidth {
+                score += 2
+            }
+            if score < bestScore {
+                bestScore = score
+                bestName = name
+                bestIsItalic = isItalic
+            }
+        }
+        if let bestName {
+            return (bestName, bestIsItalic)
+        }
+        return nil
+    }
     
     private static func customFont(size: CGFloat, design: Design, weight: Weight, width: Width, traits: Traits) -> UIFont? {
-        guard design != .camera, let (baseDescriptor, _) = customFontSnapshot() else {
+        guard design != .camera, let (baseDescriptor, _, _, faceNames) = customFontSnapshot() else {
             return nil
         }
         var descriptor = baseDescriptor
-        var symbolicTraits = descriptor.symbolicTraits
-        if traits.contains(.italic) {
-            symbolicTraits.insert(.traitItalic)
-        }
-        if weight.isBold {
-            symbolicTraits.insert(.traitBold)
-        }
-        if let updated = descriptor.withSymbolicTraits(symbolicTraits) {
-            descriptor = updated
+        var usedFace = false
+        if let face = bestCustomFontFace(faceNames: faceNames, weight: weight, width: width, traits: traits), let faceFont = UIFont(name: face.name, size: 17.0) {
+            descriptor = faceFont.fontDescriptor
+            usedFace = true
+            if traits.contains(.italic) && !face.isItalic {
+                if let updated = descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitItalic)) {
+                    descriptor = updated
+                }
+            }
+        } else {
+            var symbolicTraits = descriptor.symbolicTraits
+            if traits.contains(.italic) {
+                symbolicTraits.insert(.traitItalic)
+            }
+            if weight.isBold {
+                symbolicTraits.insert(.traitBold)
+            }
+            if let updated = descriptor.withSymbolicTraits(symbolicTraits) {
+                descriptor = updated
+            }
         }
         var attributes: [UIFontDescriptor.AttributeName: Any] = [:]
+        attributes[UIFontDescriptor.AttributeName.cascadeList] = [UIFont.systemFont(ofSize: size, weight: weight.weight).fontDescriptor]
         var featureSettings: [[String: Any]] = []
         if traits.contains(.monospacedNumbers) {
             featureSettings.append([
@@ -234,15 +358,17 @@ public struct Font {
         if !featureSettings.isEmpty {
             attributes[.featureSettings] = featureSettings
         }
-        var traitAttributes: [UIFontDescriptor.TraitKey: Any] = [:]
-        if #available(iOS 14.0, *), weight != .regular {
-            traitAttributes[.weight] = weight.weight
-        }
-        if #available(iOS 16.0, *), width != .standard {
-            traitAttributes[.width] = width.width
-        }
-        if !traitAttributes.isEmpty {
-            attributes[.traits] = traitAttributes
+        if !usedFace {
+            var traitAttributes: [UIFontDescriptor.TraitKey: Any] = [:]
+            if #available(iOS 14.0, *), weight != .regular {
+                traitAttributes[.weight] = weight.weight
+            }
+            if #available(iOS 16.0, *), width != .standard {
+                traitAttributes[.width] = width.width
+            }
+            if !traitAttributes.isEmpty {
+                attributes[.traits] = traitAttributes
+            }
         }
         if !attributes.isEmpty {
             descriptor = descriptor.addingAttributes(attributes)

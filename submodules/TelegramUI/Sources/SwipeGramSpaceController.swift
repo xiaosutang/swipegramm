@@ -4,8 +4,12 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import AccountContext
+import TelegramCore
 import TelegramPresentationData
 import TelegramUIPreferences
+import AccountUtils
+import SettingsUI
+import PremiumUI
 import UniformTypeIdentifiers
 
 private let swipeGramFontSizes: [PresentationFontSize] = [.extraSmall, .small, .medium, .regular, .large, .extraLarge, .extraLargeX2]
@@ -37,6 +41,9 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
 
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
+    private var accountsAndPeersDisposable: Disposable?
+    private var accountsAndPeers: ((AccountContext, EnginePeer)?, [(AccountContext, EnginePeer, Int32)])?
+    private let logoutConfirmationDisposable = MetaDisposable()
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private var lastTopInset: CGFloat = 0.0
@@ -59,6 +66,15 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         self.tableView.alwaysBounceVertical = true
         self.tableView.contentInsetAdjustmentBehavior = .never
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "switchCell")
+
+        self.accountsAndPeersDisposable = (activeAccountsAndPeers(context: context)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] value in
+            guard let self else {
+                return
+            }
+            self.accountsAndPeers = value
+            self.tableView.reloadData()
+        })
 
         self.presentationDataDisposable = (context.sharedContext.presentationData
         |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
@@ -89,6 +105,8 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
 
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.accountsAndPeersDisposable?.dispose()
+        self.logoutConfirmationDisposable.dispose()
     }
 
     override func loadDisplayNode() {
@@ -139,19 +157,23 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
-        return 5
+        return 7
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0:
-            return 3
+            return (self.accountsAndPeers?.1 ?? []).count + 2
         case 1:
             return 3
         case 2:
-            return 2
-        case 3:
             return 3
+        case 3:
+            return 2
+        case 4:
+            return 3
+        case 5:
+            return 6
         default:
             return 2
         }
@@ -160,13 +182,17 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch section {
         case 0:
-            return "功能"
+            return "账号"
         case 1:
-            return "手势与浏览"
+            return "功能"
         case 2:
-            return "字体与外观"
+            return "手势与浏览"
         case 3:
+            return "字体与外观"
+        case 4:
             return "底部导航栏"
+        case 5:
+            return "隐私与资料"
         default:
             return "数据备份"
         }
@@ -174,16 +200,20 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
+        case 0:
+            return "点击其他账号即可直接切换；添加账号沿用 Telegram 多账号上限；退出当前账号会走原生确认流程。"
         case 1:
-            return "开启“三击消息转发”后，在聊天里对消息三击会直接打开转发，双击点赞反应会略慢。关闭语音按钮后输入框会自动向右延展，避免误触录音。画廊上下滑只影响从聊天点开的图片/视频预览，关闭仍用左上角返回。"
-        case 2:
-            return "字体大小共 7 档，同时调整聊天与列表字号。自定义字体支持 .ttf / .otf / .ttc，导入后全局生效；部分系统控件或已打开的聊天可能需重新进入或重启 App 后完全生效。"
-        case 3:
-            return "“聊天”和“设置”始终显示。关闭其他标签后，底栏只保留这两项。"
-        case 4:
-            return "导出的 JSON 包含点赞、收藏、已看记录、来源、SwipeGram 设置和已导入的字体文件。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
-        default:
             return nil
+        case 2:
+            return "开启“三击消息转发”后，在聊天里对消息三击会直接打开转发，双击点赞反应会略慢。关闭语音按钮后输入框会自动向右延展，避免误触录音。画廊上下滑只影响从聊天点开的图片/视频预览，关闭仍用左上角返回。"
+        case 3:
+            return "字体大小共 7 档，同时调整聊天与列表字号。自定义字体支持 .ttf / .otf / .ttc，导入后全局生效；部分系统控件或已打开的聊天可能需重新进入或重启 App 后完全生效。字体文件不会写入备份。"
+        case 4:
+            return "“聊天”和“设置”始终显示。关闭其他标签后，底栏只保留这两项。"
+        case 5:
+            return "隐藏赞助广告只在本机过滤 bot 顶部广告、频道动态广告和动态页广告；资料显示只影响本机资料页，注册日期仅在 Telegram 提供时显示；本地屏蔽列表支持输入 TGID，聊天记录、搜索和评论中的发言会隐藏。"
+        default:
+            return "导出的 JSON 包含点赞、收藏、已看记录、来源、SwipeGram 设置、资料显示选项、隐藏设置项、本地屏蔽列表等；字体文件不包含在备份中，需在新设备重新导入。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
         }
     }
 
@@ -245,6 +275,40 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
                 cell = UITableViewCell(style: .subtitle, reuseIdentifier: "featureCell")
             }
             self.configureFeatureCell(cell, theme: theme)
+            let otherAccounts = self.accountsAndPeers?.1 ?? []
+            if indexPath.row < otherAccounts.count {
+                let (accountContext, peer, unread) = otherAccounts[indexPath.row]
+                cell.textLabel?.text = peer.compactDisplayTitle
+                var detail = peer.addressName.map { "@\($0)" } ?? "账号 \(accountContext.account.id.int64)"
+                if unread > 0 {
+                    detail += " · \(unread) 条未读"
+                }
+                detail += " · 点击切换"
+                cell.detailTextLabel?.text = detail
+                cell.imageView?.image = self.iconImage("person.crop.circle", color: theme.list.itemAccentColor)
+                cell.imageView?.tintColor = theme.list.itemAccentColor
+            } else if indexPath.row == otherAccounts.count {
+                cell.textLabel?.text = "添加账号"
+                cell.detailTextLabel?.text = "登录另一个 Telegram 账号"
+                cell.imageView?.image = self.iconImage("plus.circle.fill", color: theme.list.itemAccentColor)
+                cell.imageView?.tintColor = theme.list.itemAccentColor
+            } else {
+                cell.textLabel?.text = "退出当前账号"
+                cell.detailTextLabel?.text = "显示原生退出确认选项"
+                cell.imageView?.image = self.iconImage("rectangle.portrait.and.arrow.right", color: .systemRed)
+                cell.imageView?.tintColor = .systemRed
+            }
+            return cell
+        }
+
+        if indexPath.section == 1 {
+            let cell: UITableViewCell
+            if let dequeued = tableView.dequeueReusableCell(withIdentifier: "featureCell") {
+                cell = dequeued
+            } else {
+                cell = UITableViewCell(style: .subtitle, reuseIdentifier: "featureCell")
+            }
+            self.configureFeatureCell(cell, theme: theme)
             switch indexPath.row {
             case 0:
                 cell.textLabel?.text = "刷视频"
@@ -274,7 +338,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             return cell
         }
 
-        if indexPath.section == 1 {
+        if indexPath.section == 2 {
             if indexPath.row == 0 {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
                 self.configureSwitchCell(cell, title: "三击消息转发", iconName: "hand.tap", isOn: SwipeGramSettings.isTripleTapForwardEnabled, tag: 10, theme: theme)
@@ -299,7 +363,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             return cell
         }
 
-        if indexPath.section == 2 {
+        if indexPath.section == 3 {
             if indexPath.row == 0 {
                 let cell: UITableViewCell
                 if let dequeued = tableView.dequeueReusableCell(withIdentifier: "fontSizeCell") {
@@ -348,7 +412,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             return cell
         }
 
-        if indexPath.section == 3 {
+        if indexPath.section == 4 {
             let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
             switch indexPath.row {
             case 0:
@@ -359,6 +423,48 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
                 self.configureSwitchCell(cell, title: "显示“联系人”标签", iconName: "person.2.fill", isOn: self.tabSettings.showContactsTab, tag: 2, theme: theme)
             }
             return cell
+        }
+
+        if indexPath.section == 5 {
+            switch indexPath.row {
+            case 0:
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "隐藏赞助广告", iconName: "nosign", isOn: SwipeGramSettings.hidesSponsoredMessages, tag: 20, theme: theme)
+                return cell
+            case 1:
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "资料页显示 TGID", iconName: "number", isOn: SwipeGramSettings.showsUserIDInProfile, tag: 21, theme: theme)
+                return cell
+            case 2:
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "资料页显示 DC", iconName: "server.rack", isOn: SwipeGramSettings.showsUserDCInProfile, tag: 22, theme: theme)
+                return cell
+            case 3:
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "资料页显示注册日期", iconName: "calendar", isOn: SwipeGramSettings.showsRegistrationDateInProfile, tag: 23, theme: theme)
+                return cell
+            default:
+                let cell: UITableViewCell
+                if let dequeued = tableView.dequeueReusableCell(withIdentifier: "featureCell") {
+                    cell = dequeued
+                } else {
+                    cell = UITableViewCell(style: .subtitle, reuseIdentifier: "featureCell")
+                }
+                self.configureFeatureCell(cell, theme: theme)
+                if indexPath.row == 4 {
+                    cell.textLabel?.text = "隐藏设置页项目"
+                    let count = SwipeGramSettings.hiddenSettingsItems.count
+                    cell.detailTextLabel?.text = count == 0 ? "未隐藏任何项目" : "已隐藏 \(count) 项"
+                    cell.imageView?.image = self.iconImage("eye.slash", color: theme.list.itemAccentColor)
+                } else {
+                    cell.textLabel?.text = "本地屏蔽用户"
+                    let count = SwipeGramSettings.blockedUserIds.count
+                    cell.detailTextLabel?.text = count == 0 ? "未屏蔽任何 TGID" : "已屏蔽 \(count) 个 TGID"
+                    cell.imageView?.image = self.iconImage("person.crop.circle.badge.xmark", color: theme.list.itemAccentColor)
+                }
+                cell.imageView?.tintColor = theme.list.itemAccentColor
+                return cell
+            }
         }
 
         let cell: UITableViewCell
@@ -384,6 +490,17 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == 0 {
+            let otherAccounts = self.accountsAndPeers?.1 ?? []
+            if indexPath.row < otherAccounts.count {
+                self.context.sharedContext.switchToAccount(id: otherAccounts[indexPath.row].0.account.id, fromSettingsController: nil, withChatListController: nil)
+            } else if indexPath.row == otherAccounts.count {
+                self.handleAddAccount()
+            } else {
+                self.handleLogoutCurrentAccount()
+            }
+            return
+        }
+        if indexPath.section == 1 {
             switch indexPath.row {
             case 0:
                 self.pushScreen(SwipeVideoFeedController(context: self.context))
@@ -397,21 +514,82 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             }
             return
         }
-        if indexPath.section == 1 && indexPath.row == 2 {
+        if indexPath.section == 2 && indexPath.row == 2 {
             self.showGalleryPagingModePicker(indexPath: indexPath)
             return
         }
-        if indexPath.section == 2 && indexPath.row == 1 {
+        if indexPath.section == 3 && indexPath.row == 1 {
             self.pushScreen(SwipeGramFontsController(context: self.context))
             return
         }
-        if indexPath.section == 4 {
+        if indexPath.section == 5 {
+            if indexPath.row == 4 {
+                self.pushScreen(SwipeGramHiddenSettingsController(context: self.context))
+            } else if indexPath.row == 5 {
+                self.pushScreen(SwipeGramBlockedUsersController(context: self.context))
+            }
+            return
+        }
+        if indexPath.section == 6 {
             if indexPath.row == 0 {
                 self.handleExport()
             } else {
                 self.handleImport()
             }
         }
+    }
+
+    private func handleAddAccount() {
+        let _ = (activeAccountsAndPeers(context: self.context)
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] accountAndPeer, accountsAndPeers in
+            guard let self else {
+                return
+            }
+            var maximumAvailableAccounts: Int = 3
+            if accountAndPeer?.1.isPremium == true && !self.context.account.testingEnvironment {
+                maximumAvailableAccounts = 4
+            }
+            var count: Int = 1
+            for (accountContext, peer, _) in accountsAndPeers {
+                if !accountContext.account.testingEnvironment {
+                    if peer.isPremium {
+                        maximumAvailableAccounts = 4
+                    }
+                    count += 1
+                }
+            }
+            if count >= maximumAvailableAccounts {
+                var replaceImpl: ((ViewController) -> Void)?
+                let controller = PremiumLimitScreen(context: self.context, subject: .accounts, count: Int32(count), action: {
+                    let controller = PremiumIntroScreen(context: self.context, source: .accounts)
+                    replaceImpl?(controller)
+                    return true
+                })
+                replaceImpl = { [weak controller] c in
+                    controller?.replace(with: c)
+                }
+                if let navigationController = self.navigationController as? NavigationController {
+                    navigationController.pushViewController(controller, animated: true)
+                }
+            } else {
+                self.context.sharedContext.beginNewAuth(testingEnvironment: self.context.account.testingEnvironment)
+            }
+        })
+    }
+
+    private func handleLogoutCurrentAccount() {
+        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
+        |> deliverOnMainQueue).startStrict(next: { [weak self] peer in
+            guard let self, let navigationController = self.navigationController as? NavigationController else {
+                return
+            }
+            var phoneNumber = ""
+            if let peer, case let .user(user) = peer {
+                phoneNumber = user.phone ?? ""
+            }
+            navigationController.pushViewController(logoutOptionsController(context: self.context, navigationController: navigationController, canAddAccounts: true, phoneNumber: phoneNumber), animated: true)
+        })
     }
 
     private func showGalleryPagingModePicker(indexPath: IndexPath) {
@@ -445,6 +623,14 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             SwipeGramSettings.isTripleTapForwardEnabled = sender.isOn
         case 11:
             SwipeGramSettings.hidesVoiceButton = sender.isOn
+        case 20:
+            SwipeGramSettings.hidesSponsoredMessages = sender.isOn
+        case 21:
+            SwipeGramSettings.showsUserIDInProfile = sender.isOn
+        case 22:
+            SwipeGramSettings.showsUserDCInProfile = sender.isOn
+        case 23:
+            SwipeGramSettings.showsRegistrationDateInProfile = sender.isOn
         default:
             break
         }
@@ -456,7 +642,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         let index = max(0, min(swipeGramFontSizes.count - 1, Int(round(sender.value))))
         sender.value = Float(index)
         let fontSize = swipeGramFontSizes[index]
-        if let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 2)) {
+        if let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 3)) {
             cell.detailTextLabel?.text = "\(Int(fontSize.baseDisplaySize)) pt"
         }
         let _ = (updatePresentationThemeSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { current in
@@ -474,7 +660,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     }
 
     private func updateFontSizeCell() {
-        guard let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 2)) else {
+        guard let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 3)) else {
             return
         }
         cell.detailTextLabel?.text = "\(Int(self.presentationData.chatFontSize.baseDisplaySize)) pt"
@@ -539,7 +725,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         self.sourceStore = SwipeVideoSourceStore()
         self.likedStore = SwipeLikedVideoStore(context: self.context)
         self.tableView.reloadData()
-        self.showAlert(title: "导入成功", message: "已合并 \(result.accountCount) 个账号的数据：\(result.mergedLikedCount) 条点赞、\(result.mergedFavoriteCount) 条收藏，以及来源、设置与字体。")
+        self.showAlert(title: "导入成功", message: "已合并 \(result.accountCount) 个账号的数据：\(result.mergedLikedCount) 条点赞、\(result.mergedFavoriteCount) 条收藏，以及来源、设置、资料显示、屏蔽列表与隐藏设置项。")
     }
 
     private func showAlert(title: String, message: String) {

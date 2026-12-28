@@ -41,7 +41,8 @@ private func peerParticipants(postbox: Postbox, id: PeerId) -> Signal<[Peer], No
 private func searchLocalGroupMembers(postbox: Postbox, peerId: PeerId, query: String) -> Signal<[Peer], NoError> {
     return peerParticipants(postbox: postbox, id: peerId)
     |> map { peers -> [Peer] in
-        let normalizedQuery = query.lowercased()
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedQuery = (trimmedQuery.hasPrefix("@") ? String(trimmedQuery.dropFirst()) : trimmedQuery).lowercased()
         
         if normalizedQuery.isEmpty {
             return peers
@@ -54,8 +55,11 @@ private func searchLocalGroupMembers(postbox: Postbox, peerId: PeerId, query: St
             if peer.indexName.matchesByTokens(normalizedQuery) {
                 return true
             }
-            if let addressName = peer.addressName, addressName.lowercased().hasPrefix(normalizedQuery) {
-                return true
+            if let addressName = peer.addressName {
+                let lower = addressName.lowercased()
+                if lower == normalizedQuery || lower.hasPrefix(normalizedQuery) {
+                    return true
+                }
             }
             return false
         }
@@ -63,8 +67,10 @@ private func searchLocalGroupMembers(postbox: Postbox, peerId: PeerId, query: St
 }
 
 func _internal_searchGroupMembers(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, query: String) -> Signal<[Peer], NoError> {
-    if peerId.namespace == Namespaces.Peer.CloudChannel && !query.isEmpty {
-        return searchLocalGroupMembers(postbox: postbox, peerId: peerId, query: query)
+    let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalizedQuery = trimmedQuery.hasPrefix("@") ? String(trimmedQuery.dropFirst()) : trimmedQuery
+    if peerId.namespace == Namespaces.Peer.CloudChannel && !normalizedQuery.isEmpty {
+        return searchLocalGroupMembers(postbox: postbox, peerId: peerId, query: normalizedQuery)
         |> mapToSignal { local -> Signal<[Peer], NoError> in
             let localResult: Signal<[Peer], NoError>
             if local.isEmpty {
@@ -74,7 +80,7 @@ func _internal_searchGroupMembers(postbox: Postbox, network: Network, accountPee
             }
             return localResult
             |> then(
-                _internal_channelMembers(postbox: postbox, network: network, accountPeerId: accountPeerId, peerId: peerId, category: .recent(.search(query)))
+                _internal_channelMembers(postbox: postbox, network: network, accountPeerId: accountPeerId, peerId: peerId, category: .recent(.search(normalizedQuery)))
                 |> map { participants -> [Peer] in
                     var result: [Peer] = local
                     let existingIds = Set(local.map { $0.id })

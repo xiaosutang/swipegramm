@@ -1,4 +1,5 @@
 import Foundation
+import Postbox
 import UIKit
 import TelegramCore
 import TelegramPresentationData
@@ -201,7 +202,8 @@ extension ProfileSnapshot {
                 canTranslateChat: canTranslateChats(context: context) && (cachedUserData?.flags.contains(.translationHidden) ?? false),
                 autoDeleteSeconds: autoDeleteSeconds,
                 sharingDisabled: sharingDisabled,
-                canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId)
+                canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId),
+                isLocallyBlocked: SwipeGramSettings.isUserBlocked(user.id.toInt64())
             ),
             rowContext: ProfileRowContext(
                 accountIsFromUS: accountIsFromUS,
@@ -210,6 +212,20 @@ extension ProfileSnapshot {
             )
         )
         self.hasCommunity = data.linkedCommunityData != nil
+        if SwipeGramSettings.showsUserIDInProfile {
+            self.userID = "\(user.id.toInt64())"
+        }
+        if SwipeGramSettings.showsUserDCInProfile {
+            let isSelf = user.id == context.account.peerId
+            if isSelf {
+                self.datacenter = "\(context.account.masterDatacenterId)"
+            } else if let resource = user.photo.first?.resource as? CloudPeerPhotoSizeMediaResource {
+                self.datacenter = "\(resource.datacenterId)（头像）"
+            }
+        }
+        if SwipeGramSettings.showsRegistrationDateInProfile, let registrationDate = cachedUserData?.peerStatusSettings?.registrationDate, !registrationDate.isEmpty {
+            self.registrationDate = registrationDate
+        }
         self.firstName = user.firstName ?? ""
         self.lastName = user.lastName ?? ""
         self.canEdit = profileCanEdit(isDeleted: user.isDeleted, isBot: user.botInfo != nil, isEditableBot: user.botInfo?.flags.contains(.canEdit) ?? false, isContact: data.isContact)

@@ -153,6 +153,12 @@ final class ProfileScreenComponent: Component {
             return "username"
         case .birthday:
             return "birthday"
+        case .userID:
+            return "userID"
+        case .datacenter:
+            return "datacenter"
+        case .registrationDate:
+            return "registrationDate"
         case .fakeWarning, .fakeBotWarning:
             return "fake"
         case .scamWarning, .scamBotWarning:
@@ -270,6 +276,15 @@ final class ProfileScreenComponent: Component {
                 }
             case let .birthday(text, isToday):
                 label = isToday ? strings.UserInfo_BirthdayToday : strings.UserInfo_Birthday
+                value = text
+            case let .userID(text):
+                label = "TGID"
+                value = text
+            case let .datacenter(text):
+                label = "DC"
+                value = text
+            case let .registrationDate(text):
+                label = "注册日期"
                 value = text
             case .fakeWarning:
                 label = ""

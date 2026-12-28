@@ -1,4 +1,5 @@
 import Foundation
+import Postbox
 import UIKit
 import Display
 import AccountContext
@@ -72,7 +73,7 @@ func infoItems(
     }
     
     var currentPeerInfoSection: InfoSection = .peerInfo
-        
+
     var items: [InfoSection: [PeerInfoScreenItem]] = [:]
     for section in InfoSection.allCases {
         items[section] = []
@@ -135,15 +136,18 @@ func infoItems(
         let ItemAgentAddProvider = 9101
         let ItemAgentProvidersInfo = 9102
         let ItemCommunity = 10000
-        
+        let ItemUserID = 10001
+        let ItemDatacenter = 10002
+        let ItemRegistrationDate = 10003
+
         if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.unofficialSecurityRisk) {
             items[.unofficial]!.append(PeerInfoScreenInfoItem(id: 0, title: "", text: .plain(presentationData.strings.PeerInfo_UnofficialSecurityRisk(EnginePeer(user).compactDisplayTitle).string), style: .compact, linkAction: nil))
         }
-        
+
         if !callMessages.isEmpty {
             items[.calls]!.append(PeerInfoScreenCallListItem(id: ItemCallList, messages: callMessages))
         }
-        
+
         if let personalChannel = data.personalChannel {
             let peerId = personalChannel.peer.peerId
             var label: String?
@@ -163,7 +167,7 @@ func infoItems(
                 interaction.openChat(peerId)
             }))
         }
-        
+
         if let linkedCommunityData = data.linkedCommunityData {
             items[.community]!.append(PeerInfoScreenCommunityItem(
                 id: ItemCommunity,
@@ -179,7 +183,7 @@ func infoItems(
                 }
             ))
         }
-        
+
         if let phone = user.phone {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
@@ -229,7 +233,35 @@ func infoItems(
                 )
             )
         }
-        
+
+        if SwipeGramSettings.showsUserIDInProfile {
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemUserID, label: "TGID", text: "\(user.id.toInt64())", textColor: .primary, action: nil, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
+        if SwipeGramSettings.showsUserDCInProfile {
+            let dc: Int32?
+            let isSelf = user.id == context.account.peerId
+            if isSelf {
+                dc = context.account.masterDatacenterId
+            } else if let resource = user.photo.first?.resource as? CloudPeerPhotoSizeMediaResource {
+                dc = Int32(resource.datacenterId)
+            } else {
+                dc = nil
+            }
+            if let dc {
+                let text = isSelf ? "\(dc)" : "\(dc)（头像）"
+                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemDatacenter, label: "DC", text: text, textColor: .primary, action: nil, requestLayout: { animated in
+                    interaction.requestLayout(animated)
+                }))
+            }
+        }
+        if SwipeGramSettings.showsRegistrationDateInProfile, let cachedData = data.cachedData as? CachedUserData, let registrationDate = cachedData.peerStatusSettings?.registrationDate, !registrationDate.isEmpty {
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemRegistrationDate, label: "注册日期", text: registrationDate, textColor: .primary, action: nil, requestLayout: { animated in
+                interaction.requestLayout(animated)
+            }))
+        }
+
         if let cachedData = data.cachedData as? CachedUserData {
             if let birthday = cachedData.birthday {
                 let isBirthdayToday = hasBirthdayToday(birthday: birthday)
@@ -443,7 +475,7 @@ func infoItems(
                 }
             }
         }
-        
+
         if !isMyProfile {
             if !data.isContact, user.botInfo == nil {
                 items[currentPeerInfoSection]!.append(PeerInfoScreenActionItem(id: ItemAddToContacts, text: presentationData.strings.PeerInfo_AddToContacts, action: {
@@ -653,7 +685,7 @@ func infoItems(
         let ItemEdit = 10
         let ItemPeerPersonalChannel = 11
         let ItemCommunity = 12
-        
+
         if let _ = data.threadData {
             let mainUsername: String
             if let addressName = channel.addressName {
@@ -942,13 +974,13 @@ func infoItems(
                 }
             }
         }
-        
+
         if canAddMembers {
             items[.peerMembers]!.append(PeerInfoScreenActionItem(id: 0, text: presentationData.strings.GroupInfo_AddParticipant, color: .accent, icon: UIImage(bundleImageName: "Contact List/AddMemberIcon"), alignment: .peerList, action: {
                 interaction.openAddMember()
             }))
         }
-        
+
         for member in memberList {
             let isAccountPeer = member.id == context.account.peerId
             items[.peerMembers]!.append(PeerInfoScreenMemberItem(id: member.id, context: .account(context), enclosingPeer: peer, member: member, isAccount: false, action: isAccountPeer ? { _ in

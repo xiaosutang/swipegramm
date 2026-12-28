@@ -27,10 +27,16 @@ struct SwipeGramBackupSettingsData: Codable {
     var hidesVoiceButton: Bool?
     var customFonts: [SwipeGramBackupFont]?
     var activeCustomFont: String?
+    var hidesSponsoredMessages: Bool?
+    var showsUserIDInProfile: Bool?
+    var showsUserDCInProfile: Bool?
+    var showsRegistrationDateInProfile: Bool?
+    var hiddenSettingsItems: [String]?
+    var blockedUserIds: [Int64]?
 }
 
 struct SwipeGramBackupFile: Codable {
-    static let currentVersion: Int = 2
+    static let currentVersion: Int = 3
 
     var version: Int
     var exportedAt: Double
@@ -80,17 +86,6 @@ enum SwipeGramBackup {
         let currentAccountId = context.account.peerId.toInt64()
         let sourceStore = SwipeVideoSourceStore()
         let tabSettings = SwipeGramTabSettings()
-        var fonts: [SwipeGramBackupFont] = []
-        for record in SwipeGramFontManager.loadRecords() {
-            if let data = SwipeGramFontManager.readFontData(for: record) {
-                fonts.append(SwipeGramBackupFont(
-                    fileName: record.fileName,
-                    postScriptName: record.postScriptName,
-                    displayName: record.displayName,
-                    data: data.base64EncodedString()
-                ))
-            }
-        }
         let settings = SwipeGramBackupSettingsData(
             sourcePeerIds: sourceStore.peerIds.map { $0.toInt64() },
             showCallsTab: tabSettings.showCallsTab,
@@ -99,8 +94,14 @@ enum SwipeGramBackup {
             galleryPagingMode: SwipeGramSettings.galleryPagingMode.rawValue,
             tripleTapForward: SwipeGramSettings.isTripleTapForwardEnabled,
             hidesVoiceButton: SwipeGramSettings.hidesVoiceButton,
-            customFonts: fonts,
-            activeCustomFont: SwipeGramFontManager.activeFontFileName ?? ""
+            customFonts: nil,
+            activeCustomFont: nil,
+            hidesSponsoredMessages: SwipeGramSettings.hidesSponsoredMessages,
+            showsUserIDInProfile: SwipeGramSettings.showsUserIDInProfile,
+            showsUserDCInProfile: SwipeGramSettings.showsUserDCInProfile,
+            showsRegistrationDateInProfile: SwipeGramSettings.showsRegistrationDateInProfile,
+            hiddenSettingsItems: SwipeGramSettings.hiddenSettingsItems.map { $0.rawValue },
+            blockedUserIds: SwipeGramSettings.blockedUserIds
         )
         var accounts: [String: SwipeGramBackupAccountData] = [:]
         let defaults = UserDefaults.standard
@@ -178,6 +179,29 @@ enum SwipeGramBackup {
         if let value = backup.settings.hidesVoiceButton {
             SwipeGramSettings.hidesVoiceButton = value
         }
+        if let value = backup.settings.hidesSponsoredMessages {
+            SwipeGramSettings.hidesSponsoredMessages = value
+        }
+        if let value = backup.settings.showsUserIDInProfile {
+            SwipeGramSettings.showsUserIDInProfile = value
+        }
+        if let value = backup.settings.showsUserDCInProfile {
+            SwipeGramSettings.showsUserDCInProfile = value
+        }
+        if let value = backup.settings.showsRegistrationDateInProfile {
+            SwipeGramSettings.showsRegistrationDateInProfile = value
+        }
+        if let items = backup.settings.hiddenSettingsItems {
+            SwipeGramSettings.hiddenSettingsItems = Set(items.compactMap { SwipeGramHiddenSettingsItem(rawValue: $0) })
+        }
+        if let ids = backup.settings.blockedUserIds {
+            var seen = Set<Int64>()
+            var unique: [Int64] = []
+            for id in ids where seen.insert(id).inserted {
+                unique.append(id)
+            }
+            SwipeGramSettings.blockedUserIds = unique
+        }
         if let fonts = backup.settings.customFonts {
             var restoredRecords: [SwipeGramFontRecord] = []
             for font in fonts {
@@ -190,9 +214,9 @@ enum SwipeGramBackup {
                 }
             }
             SwipeGramFontManager.mergeRecords(restoredRecords)
-        }
-        if let active = backup.settings.activeCustomFont {
-            SwipeGramFontManager.setActiveFont(fileName: active.isEmpty ? nil : active)
+            if let active = backup.settings.activeCustomFont {
+                SwipeGramFontManager.setActiveFont(fileName: active.isEmpty ? nil : active)
+            }
         }
 
         for (accountKey, accountData) in backup.accounts {

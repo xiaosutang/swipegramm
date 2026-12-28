@@ -328,6 +328,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     if let tonState = data.tonState {
         f.tonValue = tonState.balance.value
     }
+    f.hiddenSettingsItems = Set(SwipeGramSettings.hiddenSettingsItems.map { $0.rawValue })
     return f
 }
 

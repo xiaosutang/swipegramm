@@ -166,6 +166,8 @@ public struct SettingsFacts: Equatable {
     public var tonValue: Int64?
     public var hasPassport: Bool = false
     public var hasWatchApp: Bool = false
+    /// Local SwipeGram settings rows to hide, by their `SwipeGramHiddenSettingsItem` raw value.
+    public var hiddenSettingsItems: Set<String> = []
 
     public init() {
     }
@@ -244,10 +246,42 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     rows[.support] = [.askQuestion, .faq, .features]
 
     return SettingsSection.allCases.compactMap { section in
-        guard let sectionRows = rows[section], !sectionRows.isEmpty else {
+        guard let sectionRows = rows[section] else {
             return nil
         }
-        return (section, sectionRows)
+        let visibleRows = sectionRows.filter { row in
+            guard let key = settingsRowHiddenKey(row) else {
+                return true
+            }
+            return !f.hiddenSettingsItems.contains(key)
+        }
+        guard !visibleRows.isEmpty else {
+            return nil
+        }
+        return (section, visibleRows)
+    }
+}
+
+private func settingsRowHiddenKey(_ row: SettingsRow) -> String? {
+    switch row {
+    case .premium:
+        return "premium"
+    case .stars(_):
+        return "stars"
+    case .ton:
+        return "ton"
+    case .business:
+        return "business"
+    case .sendGift:
+        return "sendGift"
+    case .askQuestion:
+        return "support"
+    case .faq:
+        return "faq"
+    case .features:
+        return "tips"
+    default:
+        return nil
     }
 }
 

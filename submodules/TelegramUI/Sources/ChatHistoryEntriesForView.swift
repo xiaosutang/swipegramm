@@ -136,7 +136,7 @@ func chatHistoryEntriesForView(
     
     var joinMessage: Message?
     if (associatedData.subject?.isService ?? false) {
-        
+
     } else {
         if let peer = chatPeer as? TelegramChannel, case .broadcast = peer.info, case .member = peer.participationStatus, !peer.flags.contains(.isCreator) {
             joinMessage = Message(
@@ -172,16 +172,20 @@ func chatHistoryEntriesForView(
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
-        
+
         var pinToTop = false
         if message.stableId == pinToTopStableId {
             pinToTop = true
         }
-        
+
         if pendingRemovedMessages.contains(message.id) {
             continue
         }
-        
+
+        if let author = message.author, SwipeGramSettings.isUserBlocked(author.id.toInt64()) {
+            continue loop
+        }
+
         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
             if isUndisplayedForumTopicRoot(message, location: location, additionalData: view.additionalData) {
                 continue loop
@@ -203,13 +207,13 @@ func chatHistoryEntriesForView(
                 }
             }
         }
-        
+
         count += 1
-        
+
         if let customThreadOutgoingReadState = customThreadOutgoingReadState {
             isRead = customThreadOutgoingReadState >= message.id
         }
-        
+
         if let customChannelDiscussionReadState = customChannelDiscussionReadState {
             attibuteLoop: for i in 0 ..< message.attributes.count {
                 if let attribute = message.attributes[i] as? ReplyThreadMessageAttribute {
@@ -224,13 +228,13 @@ func chatHistoryEntriesForView(
                 }
             }
         }
-        
+
         if skipViewOnceMedia, message.hasMediaViewTimer, message.minAutoremoveOrClearTimeout != viewOnceTimeout {
             continue loop
         }
-        
+
         var contentTypeHint: ChatMessageEntryContentType = .generic
-        
+
         for media in message.media {
             if media is TelegramMediaDice {
                 contentTypeHint = .animatedEmoji
@@ -249,7 +253,7 @@ func chatHistoryEntriesForView(
         if let author = message.author {
             adminRank = adminRanks[author.id]
         }
-        
+
         if presentationData.largeEmoji, message.media.isEmpty {
             if messageIsEligibleForLargeCustomEmoji(EngineMessage(message)) {
                 contentTypeHint = .animatedEmoji
@@ -344,7 +348,7 @@ func chatHistoryEntriesForView(
     
     if !groupMessages && reverseGroupedMessages {
         var flatEntries: [ChatHistoryEntry] = []
-        
+
         for entry in entries {
             switch entry {
             case let .MessageGroupEntry(_, messages, presentationData):
@@ -456,7 +460,7 @@ func chatHistoryEntriesForView(
             }
         }
     }
-        
+
     if let maxReadIndex = view.maxReadIndex, includeUnreadEntry {
         var i = 0
         let unreadEntry: ChatHistoryEntry = .UnreadEntry(maxReadIndex, presentationData)
@@ -740,7 +744,7 @@ func chatHistoryEntriesForView(
                 }
             }
         }
-        
+
         if !dynamicAdMessages.isEmpty {
             assert(entries.sorted() == entries)
             for message in dynamicAdMessages {

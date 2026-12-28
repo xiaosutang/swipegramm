@@ -120,6 +120,7 @@ swift_library(
         "//submodules/SearchUI",
         "//submodules/SearchBarNode",
         "//submodules/TelegramCore",
+        "//submodules/Postbox:Postbox",
         "//submodules/TelegramIntents",
         "//submodules/TelegramNotices",
         "//submodules/TelegramPresentationData",

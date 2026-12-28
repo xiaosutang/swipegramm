@@ -51,6 +51,8 @@ public enum ProfileAction: Equatable {
     case resetCustomPhoto
     case clearHistory(forEveryone: Bool)
     case block
+    /// SwipeGram local hide of all messages from this user.
+    case setLocalBlock(Bool)
     /// A bot's (slice 4a): Share Bot, its privacy policy, its `/settings`, `/help` or `/privacy` command.
     case shareBot
     case openBotPrivacyPolicy(ProfileBotPrivacyPolicy)

@@ -168,6 +168,10 @@ public struct ProfileSnapshot: Equatable {
     public var phone: String?
     public var usernames: ProfileUsernames?
     public var birthday: ProfileBirthday?
+    /// SwipeGram local profile info (TGID, DC, registration date).
+    public var userID: String? = nil
+    public var datacenter: String? = nil
+    public var registrationDate: String? = nil
     public var about: String?
     public var note: String?
     /// Today's `peerInfoUserHeaderHasMore`: without the More button the list offers Report itself.
@@ -275,6 +279,9 @@ public enum ProfileInfoRow: Equatable {
     case phone(String, isAnonymous: Bool)
     case username(main: String, additional: [String])
     case birthday(String, isToday: Bool)
+    case userID(String)
+    case datacenter(String)
+    case registrationDate(String)
     case fakeWarning
     case scamWarning
     /// A bot's (`UserInfo_FakeBotWarning`, `UserInfo_ScamBotWarning`).
@@ -404,6 +411,15 @@ public func profileContent(_ s: ProfileSnapshot) -> ProfileContent {
     }
     if let birthday = s.birthday {
         infoRows.append(.birthday(birthday.text, isToday: birthday.isToday))
+    }
+    if let userID = s.userID {
+        infoRows.append(.userID(userID))
+    }
+    if let datacenter = s.datacenter {
+        infoRows.append(.datacenter(datacenter))
+    }
+    if let registrationDate = s.registrationDate {
+        infoRows.append(.registrationDate(registrationDate))
     }
     // A bot's footer under the info card, or its providers' card, moves the rows after them to the trailing card
     // (today's `currentPeerInfoSection = .peerInfoTrailing`).

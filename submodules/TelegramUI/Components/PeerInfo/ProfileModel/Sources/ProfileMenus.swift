@@ -84,6 +84,7 @@ public enum ProfileMenuItemKind: Equatable {
     case deleteForEveryone
     case deleteForMe
     case block
+    case localBlock(isBlocked: Bool)
     case telegramCall
     case telegramVideoCall
     case phoneCall
@@ -276,10 +277,12 @@ public struct ProfileMoreMenuInput: Equatable {
     public var sharingDisabled: Bool
     /// `peerInfoCanReportUser`.
     public var canReport: Bool
+    /// SwipeGram local block state for this user.
+    public var isLocallyBlocked: Bool
     /// A bot's facts (slice 4a); nil for a user.
     public var bot: ProfileBotMenuFacts?
 
-    public init(isSecretChat: Bool, isContact: Bool, isSupport: Bool, isDeleted: Bool, isBlocked: Bool, hasPhone: Bool, hasEncryptionKey: Bool, sendsPaidMessages: Bool, giftsDisallowed: Bool, walletAvailable: Bool, canTranslateChat: Bool, autoDeleteSeconds: Int32?, sharingDisabled: Bool, canReport: Bool) {
+    public init(isSecretChat: Bool, isContact: Bool, isSupport: Bool, isDeleted: Bool, isBlocked: Bool, hasPhone: Bool, hasEncryptionKey: Bool, sendsPaidMessages: Bool, giftsDisallowed: Bool, walletAvailable: Bool, canTranslateChat: Bool, autoDeleteSeconds: Int32?, sharingDisabled: Bool, canReport: Bool, isLocallyBlocked: Bool = false) {
         self.isSecretChat = isSecretChat
         self.isContact = isContact
         self.isSupport = isSupport
@@ -294,6 +297,7 @@ public struct ProfileMoreMenuInput: Equatable {
         self.autoDeleteSeconds = autoDeleteSeconds
         self.sharingDisabled = sharingDisabled
         self.canReport = canReport
+        self.isLocallyBlocked = isLocallyBlocked
     }
 }
 
@@ -401,6 +405,9 @@ public func profileUserMoreMenu(_ input: ProfileMoreMenuInput) -> [ProfileMenuEn
     if !isBot && input.isContact && !input.isBlocked && !input.isSupport {
         // A secret chat's Block is not drawn as destructive, as today.
         trailing.append(entry(.block, .block, destructive: !input.isSecretChat))
+    }
+    if !isBot && !input.isDeleted {
+        trailing.append(entry(.localBlock(isBlocked: input.isLocallyBlocked), .setLocalBlock(!input.isLocallyBlocked)))
     }
 
     if !leading.isEmpty && !trailing.isEmpty {

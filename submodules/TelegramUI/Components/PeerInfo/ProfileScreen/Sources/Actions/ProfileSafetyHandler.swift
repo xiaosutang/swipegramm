@@ -1,4 +1,5 @@
 import Foundation
+import Postbox
 import UIKit
 import Display
 import SwiftSignalKit
@@ -31,6 +32,8 @@ final class ProfileSafetyHandler: ProfileActionHandler {
             self.updateBlocked(true)
         case .unblock:
             self.updateBlocked(false)
+        case let .setLocalBlock(blocked):
+            self.setLocalBlock(blocked)
         case .report:
             self.openReport()
         case .reportProfilePhoto:
@@ -112,6 +115,14 @@ final class ProfileSafetyHandler: ProfileActionHandler {
                 ]), in: .window(.root))
             }
         })
+    }
+
+    private func setLocalBlock(_ blocked: Bool) {
+        guard let peerId = self.environment.peerId(for: .user) else {
+            return
+        }
+        SwipeGramSettings.setUserBlocked(peerId.toInt64(), blocked: blocked)
+        self.environment.toast(.universal(animation: "anim_banned", scale: 0.066, colors: [:], title: blocked ? "已屏蔽对方所有发言" : "已取消屏蔽对方发言", text: "", customUndoText: nil, timeout: nil))
     }
 
     // MARK: - Report

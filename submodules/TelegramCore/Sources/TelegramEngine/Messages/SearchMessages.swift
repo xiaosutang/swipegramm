@@ -216,6 +216,15 @@ private func mergedResult(_ state: SearchMessagesState) -> SearchMessagesResult 
             messages.append(contentsOf: additional.messages.filter({ $0.index > earliestIndex }))
         }
     }
+    let blockedUserIds = swipeGramBlockedUserIds()
+    if !blockedUserIds.isEmpty {
+        messages = messages.filter { message in
+            guard let author = message.author else {
+                return true
+            }
+            return !blockedUserIds.contains(author.id.toInt64())
+        }
+    }
     messages.sort(by: { lhs, rhs in
         return lhs.index > rhs.index
     })
@@ -343,7 +352,13 @@ func _internal_searchMessages(account: Account, location: SearchMessagesLocation
                     if let readState = transaction.getCombinedPeerReadState(peerId) {
                         readStates[peerId] = readState
                     }
-                    let result = transaction.searchMessages(peerId: peerId, query: query, tags: tags)
+                    let blockedUserIds = swipeGramBlockedUserIds()
+                    let result = transaction.searchMessages(peerId: peerId, query: query, tags: tags).filter { message in
+                        guard let author = message.author else {
+                            return true
+                        }
+                        return !blockedUserIds.contains(author.id.toInt64())
+                    }
                     
                     for message in result {
                         for attribute in message.attributes {

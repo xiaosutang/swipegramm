@@ -219,6 +219,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
         return ProfileMenuItemAppearance(text: strings.Conversation_DeleteMessagesForMe, icon: noIcon)
     case .block:
         return ProfileMenuItemAppearance(text: strings.Conversation_BlockUser, icon: contextIcon("Restrict", destructive: item.isDestructive))
+    case let .localBlock(isBlocked):
+        return ProfileMenuItemAppearance(text: isBlocked ? "取消屏蔽对方发言" : "屏蔽对方所有发言", icon: contextIcon("Restrict", destructive: false))
     // The rows' menus (phone, username, birthday, bio, note) close before they act, as today's (`c?.dismiss { … }` in
     // PeerInfoScreenOpenPhone, …Username, …Birthday, …Bio and …Note): a copy toasts once the row is back in place.
     case .telegramCall:

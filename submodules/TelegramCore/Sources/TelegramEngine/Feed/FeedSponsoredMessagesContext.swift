@@ -157,6 +157,9 @@ final class FeedSponsoredMessagesContextImpl {
 
     /// Before any answer of its own, once released and loaded: a cache under `cacheLifetime` old.
     private func publishCacheIfFresh() {
+        guard !swipeGramHidesSponsoredMessages() else {
+            return
+        }
         guard !self.hold.isHeld, self.isCacheLoaded, !self.hasPublished, let cache = self.cache, self.now() - cache.timestamp < FeedSponsoredMessagesContextImpl.cacheLifetime else {
             return
         }
@@ -165,6 +168,10 @@ final class FeedSponsoredMessagesContextImpl {
 
     private func startRequest() {
         guard !self.isRequesting else {
+            return
+        }
+        if swipeGramHidesSponsoredMessages() {
+            self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
             return
         }
         self.isRequesting = true
@@ -191,7 +198,8 @@ final class FeedSponsoredMessagesContextImpl {
         self.generation += 1
         self.firstAfterPosts = firstAfterPosts
         self.postsBetween = postsBetween
-        self.entries = entries.filter { !self.removedIds.contains($0.opaqueId) }
+        let visibleEntries = swipeGramHidesSponsoredMessages() ? [] : entries
+        self.entries = visibleEntries.filter { !self.removedIds.contains($0.opaqueId) }
         self.pushState()
     }
 

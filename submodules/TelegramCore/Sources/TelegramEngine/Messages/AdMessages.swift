@@ -145,6 +145,11 @@ private class AdMessagesHistoryContextImpl {
 
         self.stateValue = State(interPostInterval: nil, messages: [])
 
+        if swipeGramHidesSponsoredMessages() {
+            self.state.set(.single(State(interPostInterval: nil, messages: [])))
+            return
+        }
+
         if messageId == nil {
             self.state.set(CachedState.getCached(postbox: account.postbox, peerId: peerId)
             |> mapToSignal { cachedState -> Signal<State, NoError> in
@@ -175,6 +180,11 @@ private class AdMessagesHistoryContextImpl {
             return
         }
         self.isActivated = true
+
+        if swipeGramHidesSponsoredMessages() {
+            self.stateValue = State(interPostInterval: nil, messages: [])
+            return
+        }
         
         let peerId = self.peerId
         let accountPeerId = self.account.peerId
