@@ -5,7 +5,29 @@ import Display
 import SwiftSignalKit
 import AccountContext
 import TelegramPresentationData
+import TelegramUIPreferences
 import UniformTypeIdentifiers
+
+private let swipeGramFontSizes: [PresentationFontSize] = [.extraSmall, .small, .medium, .regular, .large, .extraLarge, .extraLargeX2]
+
+private func swipeGramFontSizeIndex(_ fontSize: PresentationFontSize) -> Int {
+    switch fontSize {
+    case .extraSmall:
+        return 0
+    case .small:
+        return 1
+    case .medium:
+        return 2
+    case .regular:
+        return 3
+    case .large:
+        return 4
+    case .extraLarge:
+        return 5
+    case .extraLargeX2:
+        return 6
+    }
+}
 
 final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate {
     private let context: AccountContext
@@ -17,6 +39,8 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     private var presentationDataDisposable: Disposable?
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private var lastTopInset: CGFloat = 0.0
+    private var isAdjustingFontSize: Bool = false
 
     init(context: AccountContext) {
         self.context = context
@@ -41,11 +65,20 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             guard let self else {
                 return
             }
-            if presentationData.theme !== self.presentationData.theme {
+            let themeChanged = presentationData.theme !== self.presentationData.theme
+            let fontSizeChanged = presentationData.chatFontSize != self.presentationData.chatFontSize || presentationData.listsFontSize != self.presentationData.listsFontSize
+            if themeChanged {
                 self.presentationData = presentationData
                 self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
                 self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationTheme: presentationData.theme, presentationStrings: presentationData.strings), transition: .immediate)
                 self.applyPresentationData()
+            } else if fontSizeChanged {
+                self.presentationData = presentationData
+                if self.isAdjustingFontSize {
+                    self.updateFontSizeCell()
+                } else {
+                    self.tableView.reloadData()
+                }
             }
         })
     }
@@ -81,10 +114,15 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         transition.updateFrame(node: self.displayNode, frame: bounds)
 
         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let wasAtTop = abs(self.tableView.contentOffset.y + self.lastTopInset) < 1.0
+        self.lastTopInset = navigationBarHeight
         self.tableView.frame = bounds
         let insets = UIEdgeInsets(top: navigationBarHeight, left: 0.0, bottom: layout.safeInsets.bottom, right: 0.0)
         self.tableView.contentInset = insets
         self.tableView.scrollIndicatorInsets = insets
+        if wasAtTop {
+            self.tableView.contentOffset = CGPoint(x: 0.0, y: -navigationBarHeight)
+        }
     }
 
     private func applyPresentationData() {
@@ -101,7 +139,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
-        return 4
+        return 5
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -109,8 +147,10 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 0:
             return 3
         case 1:
-            return 2
+            return 3
         case 2:
+            return 2
+        case 3:
             return 3
         default:
             return 2
@@ -124,6 +164,8 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 1:
             return "手势与浏览"
         case 2:
+            return "字体与外观"
+        case 3:
             return "底部导航栏"
         default:
             return "数据备份"
@@ -133,34 +175,64 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 1:
-            return "开启“三击消息转发”后，在聊天里对消息三击会直接打开转发，双击点赞反应会略慢。画廊上下滑只影响从聊天点开的图片/视频预览，关闭仍用左上角返回。"
+            return "开启“三击消息转发”后，在聊天里对消息三击会直接打开转发，双击点赞反应会略慢。关闭语音按钮后输入框会自动向右延展，避免误触录音。画廊上下滑只影响从聊天点开的图片/视频预览，关闭仍用左上角返回。"
         case 2:
-            return "“聊天”和“设置”始终显示。关闭其他标签后，底栏只保留这两项。"
+            return "字体大小共 7 档，同时调整聊天与列表字号。自定义字体支持 .ttf / .otf / .ttc，导入后全局生效；部分系统控件或已打开的聊天可能需重新进入或重启 App 后完全生效。"
         case 3:
-            return "导出的 JSON 包含点赞、收藏、已看记录、来源与 SwipeGram 设置。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
+            return "“聊天”和“设置”始终显示。关闭其他标签后，底栏只保留这两项。"
+        case 4:
+            return "导出的 JSON 包含点赞、收藏、已看记录、来源、SwipeGram 设置和已导入的字体文件。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
         default:
             return nil
         }
+    }
+
+    private func listTitleFont() -> UIFont {
+        return Font.regular(self.presentationData.listsFontSize.baseDisplaySize)
+    }
+
+    private func listDetailFont() -> UIFont {
+        return Font.regular(max(11.0, self.presentationData.listsFontSize.baseDisplaySize - 4.0))
     }
 
     private func configureFeatureCell(_ cell: UITableViewCell, theme: PresentationTheme) {
         cell.accessoryType = .disclosureIndicator
         cell.selectionStyle = .default
         cell.backgroundColor = theme.list.itemBlocksBackgroundColor
+        cell.textLabel?.font = self.listTitleFont()
         cell.textLabel?.textColor = theme.list.itemPrimaryTextColor
+        cell.detailTextLabel?.font = self.listDetailFont()
         cell.detailTextLabel?.textColor = theme.list.itemSecondaryTextColor
     }
 
-    private func configureSwitchCell(_ cell: UITableViewCell, title: String, isOn: Bool, tag: Int, theme: PresentationTheme) {
+    private func configureSwitchCell(_ cell: UITableViewCell, title: String, iconName: String, isOn: Bool, tag: Int, theme: PresentationTheme) {
         cell.selectionStyle = .none
         cell.backgroundColor = theme.list.itemBlocksBackgroundColor
+        cell.textLabel?.text = title
+        cell.textLabel?.font = self.listTitleFont()
         cell.textLabel?.textColor = theme.list.itemPrimaryTextColor
+        cell.imageView?.image = self.iconImage(iconName, color: theme.list.itemAccentColor)
+        cell.imageView?.tintColor = theme.list.itemAccentColor
         let toggle = UISwitch()
         toggle.onTintColor = theme.list.itemAccentColor
         toggle.tag = tag
         toggle.isOn = isOn
         toggle.addTarget(self, action: #selector(self.switchChanged(_:)), for: .valueChanged)
         cell.accessoryView = toggle
+    }
+
+    func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        if let header = view as? UITableViewHeaderFooterView {
+            header.textLabel?.font = Font.medium(max(11.0, self.presentationData.listsFontSize.baseDisplaySize - 4.0))
+            header.textLabel?.textColor = self.presentationData.theme.list.sectionHeaderTextColor
+        }
+    }
+
+    func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        if let footer = view as? UITableViewHeaderFooterView {
+            footer.textLabel?.font = self.listDetailFont()
+            footer.textLabel?.textColor = self.presentationData.theme.list.itemSecondaryTextColor
+        }
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -205,7 +277,12 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         if indexPath.section == 1 {
             if indexPath.row == 0 {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "三击消息转发", isOn: SwipeGramSettings.isTripleTapForwardEnabled, tag: 10, theme: theme)
+                self.configureSwitchCell(cell, title: "三击消息转发", iconName: "hand.tap", isOn: SwipeGramSettings.isTripleTapForwardEnabled, tag: 10, theme: theme)
+                return cell
+            }
+            if indexPath.row == 1 {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "隐藏语音按钮", iconName: "mic.slash.fill", isOn: SwipeGramSettings.hidesVoiceButton, tag: 11, theme: theme)
                 return cell
             }
             let cell: UITableViewCell
@@ -223,14 +300,63 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         }
 
         if indexPath.section == 2 {
+            if indexPath.row == 0 {
+                let cell: UITableViewCell
+                if let dequeued = tableView.dequeueReusableCell(withIdentifier: "fontSizeCell") {
+                    cell = dequeued
+                } else {
+                    cell = UITableViewCell(style: .subtitle, reuseIdentifier: "fontSizeCell")
+                }
+                cell.selectionStyle = .none
+                cell.backgroundColor = theme.list.itemBlocksBackgroundColor
+                cell.textLabel?.text = "全局字体大小"
+                cell.textLabel?.font = self.listTitleFont()
+                cell.textLabel?.textColor = theme.list.itemPrimaryTextColor
+                cell.detailTextLabel?.font = self.listDetailFont()
+                cell.detailTextLabel?.textColor = theme.list.itemSecondaryTextColor
+                let currentFontSize = self.presentationData.chatFontSize
+                cell.detailTextLabel?.text = "\(Int(currentFontSize.baseDisplaySize)) pt"
+                cell.imageView?.image = self.iconImage("textformat.size", color: theme.list.itemAccentColor)
+                cell.imageView?.tintColor = theme.list.itemAccentColor
+                let slider = UISlider(frame: CGRect(x: 0.0, y: 0.0, width: 150.0, height: 31.0))
+                slider.minimumValue = 0.0
+                slider.maximumValue = Float(swipeGramFontSizes.count - 1)
+                slider.isContinuous = true
+                slider.value = Float(swipeGramFontSizeIndex(currentFontSize))
+                slider.minimumTrackTintColor = theme.list.itemAccentColor
+                slider.maximumTrackTintColor = theme.list.itemSecondaryTextColor
+                slider.addTarget(self, action: #selector(self.fontSizeSliderChanged(_:)), for: .valueChanged)
+                slider.addTarget(self, action: #selector(self.fontSizeSliderEditingEnded(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+                cell.accessoryView = slider
+                return cell
+            }
+            let cell: UITableViewCell
+            if let dequeued = tableView.dequeueReusableCell(withIdentifier: "featureCell") {
+                cell = dequeued
+            } else {
+                cell = UITableViewCell(style: .subtitle, reuseIdentifier: "featureCell")
+            }
+            self.configureFeatureCell(cell, theme: theme)
+            cell.textLabel?.text = "自定义字体"
+            if let activeFont = SwipeGramFontManager.activeFontRecord {
+                cell.detailTextLabel?.text = "当前：\(activeFont.displayName)"
+            } else {
+                cell.detailTextLabel?.text = "当前：系统默认"
+            }
+            cell.imageView?.image = self.iconImage("character", color: theme.list.itemAccentColor)
+            cell.imageView?.tintColor = theme.list.itemAccentColor
+            return cell
+        }
+
+        if indexPath.section == 3 {
             let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
             switch indexPath.row {
             case 0:
-                self.configureSwitchCell(cell, title: "显示“通话”标签", isOn: self.tabSettings.showCallsTab, tag: 0, theme: theme)
+                self.configureSwitchCell(cell, title: "显示“通话”标签", iconName: "phone.fill", isOn: self.tabSettings.showCallsTab, tag: 0, theme: theme)
             case 1:
-                self.configureSwitchCell(cell, title: "显示“动态”标签", isOn: self.tabSettings.showNewsTab, tag: 1, theme: theme)
+                self.configureSwitchCell(cell, title: "显示“动态”标签", iconName: "newspaper", isOn: self.tabSettings.showNewsTab, tag: 1, theme: theme)
             default:
-                self.configureSwitchCell(cell, title: "显示“联系人”标签", isOn: self.tabSettings.showContactsTab, tag: 2, theme: theme)
+                self.configureSwitchCell(cell, title: "显示“联系人”标签", iconName: "person.2.fill", isOn: self.tabSettings.showContactsTab, tag: 2, theme: theme)
             }
             return cell
         }
@@ -271,11 +397,15 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             }
             return
         }
-        if indexPath.section == 1 && indexPath.row == 1 {
+        if indexPath.section == 1 && indexPath.row == 2 {
             self.showGalleryPagingModePicker(indexPath: indexPath)
             return
         }
-        if indexPath.section == 3 {
+        if indexPath.section == 2 && indexPath.row == 1 {
+            self.pushScreen(SwipeGramFontsController(context: self.context))
+            return
+        }
+        if indexPath.section == 4 {
             if indexPath.row == 0 {
                 self.handleExport()
             } else {
@@ -311,10 +441,46 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             self.tabSettings.showNewsTab = sender.isOn
         case 2:
             self.tabSettings.showContactsTab = sender.isOn
-        default:
+        case 10:
             SwipeGramSettings.isTripleTapForwardEnabled = sender.isOn
+        case 11:
+            SwipeGramSettings.hidesVoiceButton = sender.isOn
+        default:
+            break
         }
         HapticFeedback().tap()
+    }
+
+    @objc private func fontSizeSliderChanged(_ sender: UISlider) {
+        self.isAdjustingFontSize = true
+        let index = max(0, min(swipeGramFontSizes.count - 1, Int(round(sender.value))))
+        sender.value = Float(index)
+        let fontSize = swipeGramFontSizes[index]
+        if let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 2)) {
+            cell.detailTextLabel?.text = "\(Int(fontSize.baseDisplaySize)) pt"
+        }
+        let _ = (updatePresentationThemeSettingsInteractively(accountManager: self.context.sharedContext.accountManager, { current in
+            var current = current
+            current.useSystemFont = false
+            current.fontSize = fontSize
+            current.listsFontSize = fontSize
+            return current
+        })).start()
+    }
+
+    @objc private func fontSizeSliderEditingEnded(_ sender: UISlider) {
+        self.isAdjustingFontSize = false
+        self.tableView.reloadData()
+    }
+
+    private func updateFontSizeCell() {
+        guard let cell = self.tableView.cellForRow(at: IndexPath(row: 0, section: 2)) else {
+            return
+        }
+        cell.detailTextLabel?.text = "\(Int(self.presentationData.chatFontSize.baseDisplaySize)) pt"
+        if let slider = cell.accessoryView as? UISlider {
+            slider.value = Float(swipeGramFontSizeIndex(self.presentationData.chatFontSize))
+        }
     }
 
     private func handleExport() {
@@ -373,7 +539,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         self.sourceStore = SwipeVideoSourceStore()
         self.likedStore = SwipeLikedVideoStore(context: self.context)
         self.tableView.reloadData()
-        self.showAlert(title: "导入成功", message: "已合并 \(result.accountCount) 个账号的数据：\(result.mergedLikedCount) 条点赞、\(result.mergedFavoriteCount) 条收藏，以及来源与设置。")
+        self.showAlert(title: "导入成功", message: "已合并 \(result.accountCount) 个账号的数据：\(result.mergedLikedCount) 条点赞、\(result.mergedFavoriteCount) 条收藏，以及来源、设置与字体。")
     }
 
     private func showAlert(title: String, message: String) {

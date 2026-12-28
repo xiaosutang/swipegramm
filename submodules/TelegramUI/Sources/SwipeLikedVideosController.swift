@@ -18,6 +18,7 @@ final class SwipeLikedVideosController: ViewController, UITableViewDataSource, U
     private var presentationDataDisposable: Disposable?
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private var lastTopInset: CGFloat = 0.0
     private let emptyLabel = UILabel()
     private let playButtonItem: UIBarButtonItem
 
@@ -95,10 +96,15 @@ final class SwipeLikedVideosController: ViewController, UITableViewDataSource, U
         transition.updateFrame(node: self.displayNode, frame: bounds)
 
         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let wasAtTop = abs(self.tableView.contentOffset.y + self.lastTopInset) < 1.0
+        self.lastTopInset = navigationBarHeight
         self.tableView.frame = bounds
         let insets = UIEdgeInsets(top: navigationBarHeight, left: 0.0, bottom: layout.safeInsets.bottom, right: 0.0)
         self.tableView.contentInset = insets
         self.tableView.scrollIndicatorInsets = insets
+        if wasAtTop {
+            self.tableView.contentOffset = CGPoint(x: 0.0, y: -navigationBarHeight)
+        }
         self.emptyLabel.frame = CGRect(x: 24.0, y: bounds.midY - 40.0, width: bounds.width - 48.0, height: 80.0)
     }
 
@@ -199,6 +205,7 @@ final class SwipeLikedMonthController: ViewController, UICollectionViewDataSourc
     private var presentationDataDisposable: Disposable?
     private var loadDisposable: Disposable?
     private var lastLayoutWidth: CGFloat = 0.0
+    private var lastTopInset: CGFloat = 0.0
 
     private let collectionView: UICollectionView
     private let emptyLabel = UILabel()
@@ -287,10 +294,15 @@ final class SwipeLikedMonthController: ViewController, UICollectionViewDataSourc
         transition.updateFrame(node: self.displayNode, frame: bounds)
 
         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let wasAtTop = abs(self.collectionView.contentOffset.y + self.lastTopInset) < 1.0
+        self.lastTopInset = navigationBarHeight
         self.collectionView.frame = bounds
         let insets = UIEdgeInsets(top: navigationBarHeight, left: 0.0, bottom: layout.safeInsets.bottom, right: 0.0)
         self.collectionView.contentInset = insets
         self.collectionView.scrollIndicatorInsets = insets
+        if wasAtTop {
+            self.collectionView.contentOffset = CGPoint(x: 0.0, y: -navigationBarHeight)
+        }
         self.emptyLabel.frame = CGRect(x: 24.0, y: bounds.midY - 40.0, width: bounds.width - 48.0, height: 80.0)
         self.updateItemSize(width: bounds.width)
     }

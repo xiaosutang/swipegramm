@@ -21,8 +21,11 @@ public enum SwipeGramGalleryPagingMode: Int, CaseIterable {
 }
 
 public final class SwipeGramSettings {
+    public static let didChangeNotification = Notification.Name("SwipeGramSettings.didChangeNotification")
+
     private static let galleryPagingModeKey = "SwipeGram.galleryPagingMode"
     private static let tripleTapForwardKey = "SwipeGram.tripleTapForward"
+    private static let hidesVoiceButtonKey = "SwipeGram.hideVoiceButton"
 
     public static var galleryPagingMode: SwipeGramGalleryPagingMode {
         get {
@@ -33,6 +36,7 @@ public final class SwipeGramSettings {
         }
         set {
             UserDefaults.standard.set(NSNumber(value: newValue.rawValue), forKey: SwipeGramSettings.galleryPagingModeKey)
+            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
         }
     }
 
@@ -42,6 +46,17 @@ public final class SwipeGramSettings {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.tripleTapForwardKey)
+            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+        }
+    }
+
+    public static var hidesVoiceButton: Bool {
+        get {
+            return UserDefaults.standard.bool(forKey: SwipeGramSettings.hidesVoiceButtonKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.hidesVoiceButtonKey)
+            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
         }
     }
 }

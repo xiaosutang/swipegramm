@@ -903,6 +903,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         super.init()
         
+        NotificationCenter.default.addObserver(self, selector: #selector(self.swipeGramSettingsDidChange), name: SwipeGramSettings.didChangeNotification, object: nil)
+        
         self.view.addSubview(self.glassBackgroundContainer)
         
         self.slowModeButton.requestUpdate = { [weak self] in
@@ -1249,6 +1251,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     }
     
     deinit {
+        NotificationCenter.default.removeObserver(self)
         self.statusDisposable.dispose()
         self.agentSettingsDisposable.dispose()
         self.agentModelsDisposable.dispose()
@@ -1991,6 +1994,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
             isInitial = false
         }))
+    }
+    
+    @objc private func swipeGramSettingsDidChange() {
+        self.requestLayout(transition: .animated(duration: 0.3, curve: .spring))
     }
     
     public func requestLayout(transition: ContainedViewLayoutTransition = .immediate) {
@@ -3105,6 +3112,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         self.menuButton.isUserInteractionEnabled = hasMenuButton
         
+        let hidesVoiceButton = SwipeGramSettings.hidesVoiceButton && mediaRecordingState == nil && !isAgentLayout
         var textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
         if additionalSideInsets.right > 0.0 {
             textFieldInsets.right += additionalSideInsets.right / 3.0
@@ -3122,7 +3130,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             } else if let liveMicrophoneButtonSize {
                 textFieldInsets.right = 14.0 + liveMicrophoneButtonSize.width + 6.0 + liveMicrophoneButtonSize.width
             } else {
-                textFieldInsets.right = 54.0
+                textFieldInsets.right = hidesVoiceButton ? 8.0 : 54.0
             }
         }
         if mediaRecordingState != nil {
@@ -4080,7 +4088,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // Recording or collapsed, there is no row and the mic stays at the container's right end, centred in what is left.
         let agentRowMidY = (isRecording || isAgentCollapsed) ? textInputContainerBackgroundFrame.midY : textInputContainerBackgroundFrame.maxY - self.agentToolbarHeight * 0.5
         var mediaActionButtonsFrame = CGRect(origin: CGPoint(x: textInputContainerBackgroundFrame.maxX + 6.0, y: textInputContainerBackgroundFrame.maxY - mediaActionButtonsSize.height), size: mediaActionButtonsSize)
-        let mediaActionButtonsHidden = inputHasText || self.extendedSearchLayout || hasMediaDraft || interfaceState.interfaceState.forwardMessageIds != nil || hasSlowmodeButton || isEditingMedia
+        let mediaActionButtonsHidden = inputHasText || self.extendedSearchLayout || hasMediaDraft || interfaceState.interfaceState.forwardMessageIds != nil || hasSlowmodeButton || isEditingMedia || hidesVoiceButton
         if isAgentLayout {
             mediaActionButtonsFrame.origin = CGPoint(x: textInputContainerBackgroundFrame.maxX - 25.0 - mediaActionButtonsSize.width * 0.5, y: floor(agentRowMidY - mediaActionButtonsSize.height * 0.5))
         } else if mediaActionButtonsHidden {
@@ -5411,6 +5419,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         var hideMicButton = false
         var hideMicButtonBackground = false
+        let hidesVoiceButton = SwipeGramSettings.hidesVoiceButton && self.presentationInterfaceState?.inputTextPanelState.mediaRecordingState == nil && !self.isAgentLayout
+        if hidesVoiceButton {
+            hideMicButton = true
+        }
         
         if self.customRightAction != nil {
             self.mediaActionButtons.isHidden = true
@@ -5552,7 +5564,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         // so a touch that lands on it can arm a recording before the Stop tap resolves —
         // stacking stopButton on top is not enough on its own.
         self.mediaActionButtons.stopButton.isHidden = !displayStop
-        self.mediaActionButtons.micButton.isUserInteractionEnabled = !displayStop
+        self.mediaActionButtons.micButton.isUserInteractionEnabled = !displayStop && !hidesVoiceButton
 
         if displayStop {
             let alphaTransition = ComponentTransition(alphaTransition)

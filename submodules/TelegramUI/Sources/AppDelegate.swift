@@ -365,6 +365,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         CrashReportCollector.shared.start()
         // Before any account asks for the speech model list: the library's version and this build.
         ChatInputDictationModels.registerClient()
+        SwipeGramFontManager.activateStoredFontIfNeeded()
         
         let _ = voipTokenPromise.get().start(next: { token in
             self.voipDeviceToken.set(.single(token))

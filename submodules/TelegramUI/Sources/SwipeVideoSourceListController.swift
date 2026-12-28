@@ -21,6 +21,7 @@ final class SwipeVideoSourceListController: ViewController, UITableViewDataSourc
     private var peers: [EnginePeer.Id: EnginePeer] = [:]
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private var lastTopInset: CGFloat = 0.0
     private var loadDisposable: Disposable?
 
     init(context: AccountContext, sourceStore: SwipeVideoSourceStore, onUpdated: @escaping () -> Void) {
@@ -40,6 +41,7 @@ final class SwipeVideoSourceListController: ViewController, UITableViewDataSourc
         self.tableView.delegate = self
         self.tableView.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
         self.tableView.alwaysBounceVertical = true
+        self.tableView.contentInsetAdjustmentBehavior = .never
 
         self.presentationDataDisposable = (context.sharedContext.presentationData
         |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
@@ -81,10 +83,15 @@ final class SwipeVideoSourceListController: ViewController, UITableViewDataSourc
         transition.updateFrame(node: self.displayNode, frame: bounds)
 
         let navigationBarHeight = self.navigationLayout(layout: layout).navigationFrame.maxY
+        let wasAtTop = abs(self.tableView.contentOffset.y + self.lastTopInset) < 1.0
+        self.lastTopInset = navigationBarHeight
         self.tableView.frame = bounds
         let insets = UIEdgeInsets(top: navigationBarHeight, left: 0.0, bottom: layout.safeInsets.bottom, right: 0.0)
         self.tableView.contentInset = insets
         self.tableView.scrollIndicatorInsets = insets
+        if wasAtTop {
+            self.tableView.contentOffset = CGPoint(x: 0.0, y: -navigationBarHeight)
+        }
     }
 
     private func applyPresentationData() {

@@ -10,6 +10,13 @@ struct SwipeGramBackupAccountData: Codable {
     var recentlyShownKeys: [String] = []
 }
 
+struct SwipeGramBackupFont: Codable {
+    var fileName: String
+    var postScriptName: String
+    var displayName: String
+    var data: String
+}
+
 struct SwipeGramBackupSettingsData: Codable {
     var sourcePeerIds: [Int64] = []
     var showCallsTab: Bool?
@@ -17,10 +24,13 @@ struct SwipeGramBackupSettingsData: Codable {
     var showContactsTab: Bool?
     var galleryPagingMode: Int?
     var tripleTapForward: Bool?
+    var hidesVoiceButton: Bool?
+    var customFonts: [SwipeGramBackupFont]?
+    var activeCustomFont: String?
 }
 
 struct SwipeGramBackupFile: Codable {
-    static let currentVersion: Int = 1
+    static let currentVersion: Int = 2
 
     var version: Int
     var exportedAt: Double
@@ -70,13 +80,27 @@ enum SwipeGramBackup {
         let currentAccountId = context.account.peerId.toInt64()
         let sourceStore = SwipeVideoSourceStore()
         let tabSettings = SwipeGramTabSettings()
+        var fonts: [SwipeGramBackupFont] = []
+        for record in SwipeGramFontManager.loadRecords() {
+            if let data = SwipeGramFontManager.readFontData(for: record) {
+                fonts.append(SwipeGramBackupFont(
+                    fileName: record.fileName,
+                    postScriptName: record.postScriptName,
+                    displayName: record.displayName,
+                    data: data.base64EncodedString()
+                ))
+            }
+        }
         let settings = SwipeGramBackupSettingsData(
             sourcePeerIds: sourceStore.peerIds.map { $0.toInt64() },
             showCallsTab: tabSettings.showCallsTab,
             showNewsTab: tabSettings.showNewsTab,
             showContactsTab: tabSettings.showContactsTab,
             galleryPagingMode: SwipeGramSettings.galleryPagingMode.rawValue,
-            tripleTapForward: SwipeGramSettings.isTripleTapForwardEnabled
+            tripleTapForward: SwipeGramSettings.isTripleTapForwardEnabled,
+            hidesVoiceButton: SwipeGramSettings.hidesVoiceButton,
+            customFonts: fonts,
+            activeCustomFont: SwipeGramFontManager.activeFontFileName ?? ""
         )
         var accounts: [String: SwipeGramBackupAccountData] = [:]
         let defaults = UserDefaults.standard
@@ -150,6 +174,25 @@ enum SwipeGramBackup {
         }
         if let value = backup.settings.tripleTapForward {
             SwipeGramSettings.isTripleTapForwardEnabled = value
+        }
+        if let value = backup.settings.hidesVoiceButton {
+            SwipeGramSettings.hidesVoiceButton = value
+        }
+        if let fonts = backup.settings.customFonts {
+            var restoredRecords: [SwipeGramFontRecord] = []
+            for font in fonts {
+                guard let data = Data(base64Encoded: font.data) else {
+                    continue
+                }
+                let record = SwipeGramFontRecord(fileName: font.fileName, postScriptName: font.postScriptName, displayName: font.displayName)
+                if SwipeGramFontManager.restoreFont(record: record, data: data) {
+                    restoredRecords.append(record)
+                }
+            }
+            SwipeGramFontManager.mergeRecords(restoredRecords)
+        }
+        if let active = backup.settings.activeCustomFont {
+            SwipeGramFontManager.setActiveFont(fileName: active.isEmpty ? nil : active)
         }
 
         for (accountKey, accountData) in backup.accounts {

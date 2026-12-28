@@ -75,7 +75,9 @@ jobs:
           path: |
             ~/.cache/bazel
             ~/telegram-bazel-cache
-          key: macos-15-bazel-${{ hashFiles('WORKSPACE', 'BUILD') }}
+          key: macos-15-bazel-${{ hashFiles('WORKSPACE', 'BUILD') }}-v2
+          restore-keys: |
+            macos-15-bazel-${{ hashFiles('WORKSPACE', 'BUILD') }}
 
       - name: Build Slim arm64 IPA (No CodeSign)
         run: |
