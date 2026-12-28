@@ -717,6 +717,33 @@ private func galleryEntriesForMessageHistoryEntries(_ entries: [MessageHistoryEn
     return results
 }
 
+private func swipeGramFilteredGalleryEntries(_ entries: [GalleryEntry], mode: SwipeGramGalleryPagingMode?) -> [GalleryEntry] {
+    guard let mode = mode, mode == .videosOnly || mode == .photosOnly else {
+        return entries
+    }
+    return entries.filter { entry in
+        let mediaList = mediaForMessage(message: entry.entry.message, mediaSubject: entry.mediaSubject)
+        for (media, _) in mediaList {
+            switch mode {
+            case .videosOnly:
+                if let file = media as? TelegramMediaFile, file.isVideo && !file.isAnimated {
+                    return true
+                }
+            case .photosOnly:
+                if media is TelegramMediaImage {
+                    return true
+                }
+                if let file = media as? TelegramMediaFile, !file.isVideo && file.mimeType.hasPrefix("image/") {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+        return false
+    }
+}
+
 public class GalleryController: ViewController, StandalonePresentableController, KeyShortcutResponder, GalleryControllerProtocol {
     public static let darkNavigationTheme = NavigationBarTheme(overallDarkAppearance: true, buttonColor: .white, disabledButtonColor: UIColor(rgb: 0x525252), primaryTextColor: .white, badgeBackgroundColor: .clear, badgeTextColor: .clear, edgeEffectColor: .clear, accentButtonColor: .white, accentDisabledButtonColor: .white, accentForegroundColor: .black)
     
@@ -727,6 +754,7 @@ public class GalleryController: ViewController, StandalonePresentableController,
     private let context: AccountContext
     private var presentationData: PresentationData
     private let source: GalleryControllerItemSource
+    private let verticalPagingMode: SwipeGramGalleryPagingMode?
     private let invertItemOrder: Bool
     
     private let titleView: GalleryTitleView
@@ -758,6 +786,8 @@ public class GalleryController: ViewController, StandalonePresentableController,
     
     private var peerIsCopyProtected = false
     private var entries: [GalleryEntry] = []
+    private var loadedHistoryMinIndex: MessageIndex?
+    private var loadedHistoryMaxIndex: MessageIndex?
     private var hasLeftEntries: Bool = false
     private var hasRightEntries: Bool = false
     private var loadingMore: Bool = false
@@ -812,10 +842,12 @@ public class GalleryController: ViewController, StandalonePresentableController,
         replaceRootController: @escaping (ViewController, Promise<Bool>?) -> Void,
         baseNavigationController: NavigationController?,
         actionInteraction: GalleryControllerActionInteraction? = nil,
-        generateStoreAfterDownload: ((Message, TelegramMediaFile) -> (() -> Void)?)? = nil
+        generateStoreAfterDownload: ((Message, TelegramMediaFile) -> (() -> Void)?)? = nil,
+        verticalPagingMode: SwipeGramGalleryPagingMode? = nil
     ) {
         self.context = context
         self.source = source
+        self.verticalPagingMode = verticalPagingMode
         self.invertItemOrder = invertItemOrder
         self.replaceRootController = replaceRootController
         self.baseNavigationController = baseNavigationController
@@ -983,7 +1015,9 @@ public class GalleryController: ViewController, StandalonePresentableController,
                             mediaSubject = mediaSubjectValue
                         }
                         
-                        let entries = galleryEntriesForMessageHistoryEntries(view.entries, mediaSubject: mediaSubject)
+                        let entries = swipeGramFilteredGalleryEntries(galleryEntriesForMessageHistoryEntries(view.entries, mediaSubject: mediaSubject), mode: strongSelf.verticalPagingMode)
+                        strongSelf.loadedHistoryMinIndex = view.entries.first?.index
+                        strongSelf.loadedHistoryMaxIndex = view.entries.last?.index
       
                         var centralEntryStableId: GalleryEntryStableId?
                         loop: for i in 0 ..< entries.count {
@@ -1577,7 +1611,7 @@ public class GalleryController: ViewController, StandalonePresentableController,
         })
         
         let disableTapNavigation = !(self.context.sharedContext.currentMediaDisplaySettings.with { $0 }.showNextMediaOnTap)
-        self.displayNode = GalleryControllerNode(context: self.context, controllerInteraction: controllerInteraction, titleView: titleView, disableTapNavigation: disableTapNavigation)
+        self.displayNode = GalleryControllerNode(context: self.context, controllerInteraction: controllerInteraction, titleView: titleView, disableTapNavigation: disableTapNavigation, verticalPaging: self.verticalPagingMode != nil)
         self.displayNodeDidLoad()
         
         self.galleryNode.statusBar = self.statusBar
@@ -1747,10 +1781,21 @@ public class GalleryController: ViewController, StandalonePresentableController,
                     switch strongSelf.source {
                         case let .peerMessagesAtId(_, chatLocation, _, chatLocationContextHolder):
                             var reloadAroundIndex: MessageIndex?
+                            var reloadAtStart = false
                             if index <= 2 && strongSelf.hasLeftEntries {
-                                reloadAroundIndex = strongSelf.entries.first?.entry.index
+                                if strongSelf.invertItemOrder {
+                                    reloadAroundIndex = strongSelf.loadedHistoryMaxIndex ?? strongSelf.entries.first?.entry.index
+                                } else {
+                                    reloadAroundIndex = strongSelf.loadedHistoryMinIndex ?? strongSelf.entries.first?.entry.index
+                                }
+                                reloadAtStart = true
                             } else if index >= strongSelf.entries.count - 3 && strongSelf.hasRightEntries {
-                                reloadAroundIndex = strongSelf.entries.last?.entry.index
+                                if strongSelf.invertItemOrder {
+                                    reloadAroundIndex = strongSelf.loadedHistoryMinIndex ?? strongSelf.entries.last?.entry.index
+                                } else {
+                                    reloadAroundIndex = strongSelf.loadedHistoryMaxIndex ?? strongSelf.entries.last?.entry.index
+                                }
+                                reloadAtStart = false
                             }
                             let peerIsCopyProtected = strongSelf.peerIsCopyProtected
                             if let reloadAroundIndex = reloadAroundIndex, let tag = strongSelf.tag {
@@ -1775,14 +1820,55 @@ public class GalleryController: ViewController, StandalonePresentableController,
                                         return
                                     }
                                     
-                                    let entries = galleryEntriesForMessageHistoryEntries(view.entries, mediaSubject: nil)
-                                
-                                    if strongSelf.invertItemOrder {
-                                        strongSelf.entries = entries.reversed()
+                                    let newEntries = swipeGramFilteredGalleryEntries(galleryEntriesForMessageHistoryEntries(view.entries, mediaSubject: nil), mode: strongSelf.verticalPagingMode)
+                                    if let minIndex = view.entries.first?.index {
+                                        if let existing = strongSelf.loadedHistoryMinIndex {
+                                            strongSelf.loadedHistoryMinIndex = min(existing, minIndex)
+                                        } else {
+                                            strongSelf.loadedHistoryMinIndex = minIndex
+                                        }
+                                    }
+                                    if let maxIndex = view.entries.last?.index {
+                                        if let existing = strongSelf.loadedHistoryMaxIndex {
+                                            strongSelf.loadedHistoryMaxIndex = max(existing, maxIndex)
+                                        } else {
+                                            strongSelf.loadedHistoryMaxIndex = maxIndex
+                                        }
+                                    }
+                                    if strongSelf.verticalPagingMode != nil {
+                                        if reloadAtStart {
+                                            if strongSelf.invertItemOrder {
+                                                strongSelf.hasLeftEntries = view.hasLater
+                                            } else {
+                                                strongSelf.hasLeftEntries = view.hasEarlier
+                                            }
+                                        } else {
+                                            if strongSelf.invertItemOrder {
+                                                strongSelf.hasRightEntries = view.hasEarlier
+                                            } else {
+                                                strongSelf.hasRightEntries = view.hasLater
+                                            }
+                                        }
+                                        var mergedByStableId: [GalleryEntryStableId: GalleryEntry] = [:]
+                                        for entry in strongSelf.entries {
+                                            mergedByStableId[entry.stableId] = entry
+                                        }
+                                        for entry in newEntries {
+                                            mergedByStableId[entry.stableId] = entry
+                                        }
+                                        strongSelf.entries = mergedByStableId.values.sorted { lhs, rhs in
+                                            if strongSelf.invertItemOrder {
+                                                return lhs.entry.index > rhs.entry.index
+                                            } else {
+                                                return lhs.entry.index < rhs.entry.index
+                                            }
+                                        }
+                                    } else if strongSelf.invertItemOrder {
+                                        strongSelf.entries = newEntries.reversed()
                                         strongSelf.hasLeftEntries = view.hasLater
                                         strongSelf.hasRightEntries = view.hasEarlier
                                     } else {
-                                        strongSelf.entries = entries
+                                        strongSelf.entries = newEntries
                                         strongSelf.hasLeftEntries = view.hasEarlier
                                         strongSelf.hasRightEntries = view.hasLater
                                     }
@@ -1827,7 +1913,9 @@ public class GalleryController: ViewController, StandalonePresentableController,
                                         messageEntries.append(MessageHistoryEntry(message: message, isRead: false, location: nil, monthLocation: nil, attributes: MutableMessageHistoryEntryAttributes(authorIsContact: false)))
                                         index -= 1
                                     }
-                                    let entries = galleryEntriesForMessageHistoryEntries(messageEntries, mediaSubject: nil)
+                                    let entries = swipeGramFilteredGalleryEntries(galleryEntriesForMessageHistoryEntries(messageEntries, mediaSubject: nil), mode: strongSelf.verticalPagingMode)
+                                    strongSelf.loadedHistoryMinIndex = messageEntries.first?.index
+                                    strongSelf.loadedHistoryMaxIndex = messageEntries.last?.index
                                     
                                     if entries.count > strongSelf.entries.count {
                                         if strongSelf.invertItemOrder {

@@ -215,6 +215,7 @@ public final class ChatControllerInteraction: ChatControllerInteractionProtocol 
     public let openPeer: (EnginePeer, ChatControllerInteractionNavigateToPeer, MessageReference?, OpenPeerSource) -> Void
     public let openPeerMention: (String, Promise<Bool>?) -> Void
     public let openMessageContextMenu: (EngineRawMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void
+    public let forwardMessages: ([EngineRawMessage]) -> Void
     public let updateMessageReaction: (EngineRawMessage, ChatControllerInteractionReaction, Bool, ContextExtractedContentContainingView?) -> Void
     public let openMessageReactionContextMenu: (EngineRawMessage, ContextExtractedContentContainingView, ContextGesture?, MessageReaction.Reaction) -> Void
     public let activateMessagePinch: (PinchSourceContainerNode) -> Void
@@ -549,12 +550,14 @@ public final class ChatControllerInteraction: ChatControllerInteractionProtocol 
         automaticMediaDownloadSettings: MediaAutoDownloadSettings,
         pollActionState: ChatInterfacePollActionState,
         stickerSettings: ChatInterfaceStickerSettings,
-        presentationContext: ChatPresentationContext
+        presentationContext: ChatPresentationContext,
+        forwardMessages: @escaping ([EngineRawMessage]) -> Void = { _ in }
     ) {
         self.openMessage = openMessage
         self.openPeer = openPeer
         self.openPeerMention = openPeerMention
         self.openMessageContextMenu = openMessageContextMenu
+        self.forwardMessages = forwardMessages
         self.openMessageReactionContextMenu = openMessageReactionContextMenu
         self.updateMessageReaction = updateMessageReaction
         self.activateMessagePinch = activateMessagePinch

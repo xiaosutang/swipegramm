@@ -259,7 +259,8 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
         super.didLoad()
         
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
-        recognizer.tapActionAtPoint = { [weak self] point in
+        recognizer.tapActionAtPoint = { [weak self, weak recognizer] point in
+            recognizer?.recognizeTripleTap = SwipeGramSettings.isTripleTapForwardEnabled
             if let strongSelf = self {
                 if let shareButtonNode = strongSelf.shareButtonNode, shareButtonNode.frame.contains(point) {
                     return .fail
@@ -1613,6 +1614,12 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
         switch recognizer.state {
         case .ended:
             if let (gesture, location) = recognizer.lastRecognizedGestureAndLocation {
+                if recognizer.lastRecognizedTripleTap {
+                    if let item = self.item, !item.message.isCopyProtected(), !EngineMessage(item.message).containsSecretMedia {
+                        item.controllerInteraction.forwardMessages([item.message])
+                    }
+                    return
+                }
                 if case .doubleTap = gesture {
                     self.containerNode.cancelGesture()
                 }

@@ -106,7 +106,7 @@ final class SwipeLikedVideoStore {
         self.load()
     }
 
-    private static func makeFileURL(accountId: Int64) -> URL? {
+    static func makeFileURL(accountId: Int64) -> URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
@@ -115,6 +115,24 @@ final class SwipeLikedVideoStore {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
         }
         return directory.appendingPathComponent("swipe-liked-videos-\(accountId).plist")
+    }
+
+    static func loadItems(accountId: Int64) -> [SwipeLikedVideoRef] {
+        guard let fileURL = SwipeLikedVideoStore.makeFileURL(accountId: accountId), let data = try? Data(contentsOf: fileURL) else {
+            return []
+        }
+        return (try? PropertyListDecoder().decode([SwipeLikedVideoRef].self, from: data)) ?? []
+    }
+
+    static func saveItems(_ items: [SwipeLikedVideoRef], accountId: Int64) {
+        guard let fileURL = SwipeLikedVideoStore.makeFileURL(accountId: accountId) else {
+            return
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(items) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
     }
 
     private func load() {
@@ -219,6 +237,127 @@ final class SwipeLikedVideoStore {
         if self.items.count != before {
             self.save()
         }
+    }
+}
+
+struct SwipeFavoriteVideoRef: Codable {
+    let peerId: Int64
+    let namespace: Int32
+    let messageId: Int32
+    let timestamp: Int32
+    let fileId: Int64
+    let width: Int32
+    let height: Int32
+    let sourceTitle: String
+    let favoritedAt: Double
+
+    var peer: PeerId {
+        return PeerId(self.peerId)
+    }
+
+    var id: MessageId {
+        return MessageId(peerId: PeerId(self.peerId), namespace: self.namespace, id: self.messageId)
+    }
+
+    var key: String {
+        return "\(self.peerId):\(self.namespace):\(self.messageId)"
+    }
+}
+
+final class SwipeFavoriteStore {
+    private let fileURL: URL?
+    private(set) var items: [SwipeFavoriteVideoRef] = []
+
+    init(context: AccountContext) {
+        let accountId = context.account.peerId.toInt64()
+        self.fileURL = SwipeFavoriteStore.makeFileURL(accountId: accountId)
+        self.load()
+    }
+
+    static func makeFileURL(accountId: Int64) -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let directory = base.appendingPathComponent("SwipeGram", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        }
+        return directory.appendingPathComponent("swipe-favorites-\(accountId).plist")
+    }
+
+    static func loadItems(accountId: Int64) -> [SwipeFavoriteVideoRef] {
+        guard let fileURL = SwipeFavoriteStore.makeFileURL(accountId: accountId), let data = try? Data(contentsOf: fileURL) else {
+            return []
+        }
+        return (try? PropertyListDecoder().decode([SwipeFavoriteVideoRef].self, from: data)) ?? []
+    }
+
+    static func saveItems(_ items: [SwipeFavoriteVideoRef], accountId: Int64) {
+        guard let fileURL = SwipeFavoriteStore.makeFileURL(accountId: accountId) else {
+            return
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(items) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    private func load() {
+        guard let fileURL = self.fileURL, let data = try? Data(contentsOf: fileURL) else {
+            return
+        }
+        if let decoded = try? PropertyListDecoder().decode([SwipeFavoriteVideoRef].self, from: data) {
+            self.items = decoded
+        }
+    }
+
+    private func save() {
+        guard let fileURL = self.fileURL else {
+            return
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(self.items) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    func isFavorited(messageId: MessageId) -> Bool {
+        let key = "\(messageId.peerId.toInt64()):\(messageId.namespace):\(messageId.id)"
+        return self.items.contains(where: { $0.key == key })
+    }
+
+    func add(_ item: SwipeVideoItem) {
+        let key = "\(item.messageId.peerId.toInt64()):\(item.messageId.namespace):\(item.messageId.id)"
+        let file = item.file
+        if let index = self.items.firstIndex(where: { $0.key == key }) {
+            let existing = self.items[index]
+            self.items[index] = SwipeFavoriteVideoRef(
+                peerId: existing.peerId,
+                namespace: existing.namespace,
+                messageId: existing.messageId,
+                timestamp: item.index.timestamp,
+                fileId: file.fileId.id,
+                width: file.dimensions?.width ?? 0,
+                height: file.dimensions?.height ?? 0,
+                sourceTitle: item.sourceTitle,
+                favoritedAt: existing.favoritedAt
+            )
+        } else {
+            self.items.append(SwipeFavoriteVideoRef(
+                peerId: item.messageId.peerId.toInt64(),
+                namespace: item.messageId.namespace,
+                messageId: item.messageId.id,
+                timestamp: item.index.timestamp,
+                fileId: file.fileId.id,
+                width: file.dimensions?.width ?? 0,
+                height: file.dimensions?.height ?? 0,
+                sourceTitle: item.sourceTitle,
+                favoritedAt: Date().timeIntervalSince1970
+            ))
+        }
+        self.save()
     }
 }
 

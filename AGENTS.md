@@ -166,3 +166,19 @@ if view.superview == nil {
 - **Verify from the frames** (above). Crop to the text and raise `--tile-width` until its glyphs are readable. The
   defect is the first frames after the change: the text is narrower or wider than at rest, its letters squeezed or
   spread.
+
+## SwipeGram local-only data must be exportable and importable
+
+所有只存在本机、Telegram 账号本身不会同步/恢复的 SwipeGram 数据，都必须纳入 SwipeGram 的导出/导入数据：
+点赞的视频、收藏的视频、本地评论/屏蔽记录、按关键词自动屏蔽等过滤规则、视频来源设置、底部标签显示开关、
+视频上下滑动转换等 SwipeGram 专属设置、自定义字体/图标选择，以及未来新增的任何本地状态。
+新增这类本地功能时，必须在同一次改动里把它的存储接入 `SwipeGramBackup`（带版本号的 JSON 导入/导出），
+并在格式变化时升级版本号；不要留下卸载/重装后无法备份恢复的本地数据。
+
+Every piece of SwipeGram state that lives only on the device (anything Telegram account data does not
+hold or restore) must be covered by SwipeGram export/import: liked videos, favorites, locally stored
+comments/block lists/keyword filters, source settings, bottom tab visibility, SwipeGram-only settings such
+as the vertical video swipe conversion, custom font/icon choices, and any future local-only state. When
+adding such a feature, register its store in `SwipeGramBackup` (versioned JSON export/import) in the same
+change and bump the schema version when the format changes. Never leave local SwipeGram state that cannot
+be exported and restored after an uninstall/reinstall.

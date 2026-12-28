@@ -56,6 +56,7 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
     private var presentationState = GalleryControllerPresentationState()
     
     private var isDismissed = false
+    private let verticalPaging: Bool
     
     private var didAnimateIn: Bool = false
     public var areControlsHidden = true
@@ -88,8 +89,9 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
         return leading + elements
     }
     
-    public init(context: AccountContext, controllerInteraction: GalleryControllerInteraction, titleView: GalleryTitleView?, pageGap: CGFloat = 20.0, disableTapNavigation: Bool = false) {
+    public init(context: AccountContext, controllerInteraction: GalleryControllerInteraction, titleView: GalleryTitleView?, pageGap: CGFloat = 20.0, disableTapNavigation: Bool = false, verticalPaging: Bool = false) {
         self.context = context
+        self.verticalPaging = verticalPaging
         self.backgroundNode = ASDisplayNode()
         self.backgroundNode.backgroundColor = UIColor.black
         self.scrollView = UIScrollView()
@@ -103,7 +105,7 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
         self.headerEdgeEffectView = EdgeEffectView()
         self.headerEdgeEffectView.isUserInteractionEnabled = false
 
-        self.pager = GalleryPagerNode(pageGap: pageGap, disableTapNavigation: disableTapNavigation)
+        self.pager = GalleryPagerNode(pageGap: pageGap, disableTapNavigation: disableTapNavigation, isVertical: verticalPaging)
         let accessibilityStrings = context.sharedContext.currentPresentationData.with { $0 }.strings
         self.pager.accessibilityPageLabel = accessibilityStrings.VoiceOver_Common_Page
         // No "N of M" value: the pager holds a window of the loaded items, not the whole album, so its count would mislead.
@@ -201,6 +203,9 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
         self.scrollView.clipsToBounds = false
         self.scrollView.delegate = self.wrappedScrollViewDelegate
         self.scrollView.scrollsToTop = false
+        if verticalPaging {
+            self.scrollView.isScrollEnabled = false
+        }
         self.view.addSubview(self.scrollView)
         
         self.scrollView.addSubview(self.pager.view)
@@ -208,7 +213,7 @@ open class GalleryControllerNode: ASDisplayNode, ASScrollViewDelegate, ASGesture
         var previousIndex: Int?
         self.pager.centralItemIndexOffsetUpdated = { [weak self] itemsIndexAndProgress in
             if let strongSelf = self {
-                if abs(strongSelf.scrollView.contentOffset.y - strongSelf.scrollView.contentSize.height / 3.0) > 0.1 {
+                if !strongSelf.verticalPaging && abs(strongSelf.scrollView.contentOffset.y - strongSelf.scrollView.contentSize.height / 3.0) > 0.1 {
                     strongSelf.scrollView.setContentOffset(CGPoint(x: 0.0, y: strongSelf.scrollView.contentSize.height / 3.0), animated: true)
                 }
                 

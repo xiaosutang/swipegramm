@@ -15,6 +15,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private let sourceStore = SwipeVideoSourceStore()
     private let mode: SwipeVideoFeedMode
     private let likedStore: SwipeLikedVideoStore
+    private let favoriteStore: SwipeFavoriteStore
     private let loader: SwipeVideoFeedLoader
     private var pendingStartMessageId: MessageId?
     private var presentationData: PresentationData
@@ -65,7 +66,6 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var watchGeneration: Int = 0
 
     private var likeOverrides: [MessageId: Bool] = [:]
-    private var favoritedOverrides = Set<MessageId>()
     private var savedMessageIds = Set<MessageId>()
     private var saveProgress: [MessageId: Float] = [:]
     private var saveDisposables: [MessageId: Disposable] = [:]
@@ -78,6 +78,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let likedStore = SwipeLikedVideoStore(context: context)
         self.likedStore = likedStore
+        self.favoriteStore = SwipeFavoriteStore(context: context)
         self.loader = SwipeVideoFeedLoader(context: context, mode: mode, likedStore: likedStore)
 
         let layout = UICollectionViewFlowLayout()
@@ -255,7 +256,6 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     @objc private func handleRefresh() {
         self.hasStartedLoading = true
         self.likeOverrides.removeAll()
-        self.favoritedOverrides.removeAll()
         self.savedMessageIds.removeAll()
         self.saveProgress.removeAll()
         self.overlayView.hidePlaybackIndicator()
@@ -274,7 +274,6 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.items = self.loader.items
         if isReload {
             self.likeOverrides.removeAll()
-            self.favoritedOverrides.removeAll()
             self.savedMessageIds.removeAll()
             self.saveProgress.removeAll()
             self.overlayView.hidePlaybackIndicator()
@@ -447,7 +446,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         let item = self.items[self.currentIndex]
         self.updateVideoOrientation(for: item)
         let isLiked = self.likeOverrides[item.messageId] ?? self.itemHasHeartReaction(item)
-        let isFavorited = self.favoritedOverrides.contains(item.messageId)
+        let isFavorited = self.favoriteStore.isFavorited(messageId: item.messageId)
         self.overlayView.update(sourceTitle: item.sourceTitle, caption: item.caption, isLiked: isLiked, isFavorited: isFavorited)
         self.overlayView.updateSaveState(progress: self.saveProgress[item.messageId], isSaved: self.savedMessageIds.contains(item.messageId))
     }
@@ -545,7 +544,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             guard let self else {
                 return
             }
-            self.favoritedOverrides.insert(messageId)
+            self.favoriteStore.add(item)
             if self.currentIndex >= 0, self.currentIndex < self.items.count, self.items[self.currentIndex].messageId == messageId {
                 self.updateOverlayForCurrentItem()
             }

@@ -51,6 +51,10 @@ private class TapLongTapOrDoubleTapGestureRecognizerTimerTarget: NSObject {
         self.target?.tapEvent()
     }
     
+    @objc func doubleTapEvent() {
+        self.target?.doubleTapEvent()
+    }
+    
     @objc func holdEvent() {
         self.target?.holdEvent()
     }
@@ -90,16 +94,19 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     
     private var timer: Foundation.Timer?
     public private(set) var lastRecognizedGestureAndLocation: (TapLongTapOrDoubleTapGesture, CGPoint)?
+    public private(set) var lastRecognizedTripleTap: Bool = false
     
     /// How far, in points, a touch may move and still be a tap or a long tap. The 2pt default keeps a tap in a scrolling
     /// list (a message bubble) from holding on to what becomes a scroll; a control outside one (the chat title) can allow
     /// a finger's natural drift, as UIKit's own gestures do, or a tap that moves 3pt is lost.
     public var maximumTapMovement: CGFloat = 2.0
+    public var recognizeTripleTap: Bool = false
     public var tapActionAtPoint: ((CGPoint) -> TapLongTapOrDoubleTapGestureRecognizerAction)?
     public var longTap: ((CGPoint, TapLongTapOrDoubleTapGestureRecognizer) -> Void)?
     public var secondaryTap: ((CGPoint, TapLongTapOrDoubleTapGestureRecognizer) -> Void)?
     
     private var recognizedLongTap: Bool = false
+    private var pendingDoubleTap: Bool = false
     public var externalUpdated: ((UIView?, CGPoint) -> Void)?
     public var externalEnded: (((UIView?, CGPoint)?) -> Void)?
     public var highlight: ((CGPoint?) -> Void)?
@@ -122,6 +129,8 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
         self.touchCount = 0
         self.hapticFeedback = nil
         self.recognizedLongTap = false
+        self.pendingDoubleTap = false
+        self.lastRecognizedTripleTap = false
         
         if self.highlightPoint != nil {
             self.highlightPoint = nil
@@ -188,8 +197,22 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     fileprivate func tapEvent() {
         self.timer?.invalidate()
         self.timer = nil
+        self.lastRecognizedTripleTap = false
         if let (location, _) = self.touchLocationAndTimestamp {
             self.lastRecognizedGestureAndLocation = (.tap, location)
+        } else {
+            self.lastRecognizedGestureAndLocation = nil
+        }
+        self.state = .ended
+    }
+    
+    fileprivate func doubleTapEvent() {
+        self.timer?.invalidate()
+        self.timer = nil
+        self.pendingDoubleTap = false
+        self.lastRecognizedTripleTap = false
+        if let (location, _) = self.touchLocationAndTimestamp {
+            self.lastRecognizedGestureAndLocation = (.doubleTap, location)
         } else {
             self.lastRecognizedGestureAndLocation = nil
         }
@@ -210,6 +233,9 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
     
     override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         self.lastRecognizedGestureAndLocation = nil
+        if self.tapCount == 0 {
+            self.lastRecognizedTripleTap = false
+        }
         
         super.touchesBegan(touches, with: event)
         
@@ -239,6 +265,19 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
             if self.tapCount == 2 && self.touchCount == 1 {
                 self.timer?.invalidate()
                 self.timer = nil
+                if self.recognizeTripleTap {
+                    self.pendingDoubleTap = true
+                    self.touchLocationAndTimestamp = (touch.location(in: self.view), CACurrentMediaTime())
+                } else {
+                    self.lastRecognizedTripleTap = false
+                    self.lastRecognizedGestureAndLocation = (.doubleTap, self.location(in: self.view))
+                    self.state = .ended
+                }
+            } else if self.tapCount == 3 && self.touchCount == 1 && self.recognizeTripleTap {
+                self.timer?.invalidate()
+                self.timer = nil
+                self.pendingDoubleTap = false
+                self.lastRecognizedTripleTap = true
                 self.lastRecognizedGestureAndLocation = (.doubleTap, self.location(in: self.view))
                 self.state = .ended
             } else {
@@ -317,7 +356,9 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
             self.highlight?(nil)
         }
         
-        self.timer?.invalidate()
+        if !(self.recognizeTripleTap && self.tapCount == 2) {
+            self.timer?.invalidate()
+        }
         
         if let (gesture, location) = self.lastRecognizedGestureAndLocation, case .hold = gesture {
             self.lastRecognizedGestureAndLocation = (.hold, location)
@@ -329,6 +370,14 @@ public final class TapLongTapOrDoubleTapGestureRecognizer: UIGestureRecognizer, 
             self.externalEnded?((self.view, location))
             self.state = .cancelled
             return
+        }
+        
+        if self.tapCount == 2 && self.recognizeTripleTap && self.pendingDoubleTap {
+            self.pendingDoubleTap = false
+            self.timer?.invalidate()
+            let timer = Timer(timeInterval: 0.25, target: TapLongTapOrDoubleTapGestureRecognizerTimerTarget(target: self), selector: #selector(TapLongTapOrDoubleTapGestureRecognizerTimerTarget.doubleTapEvent), userInfo: nil, repeats: false)
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
         
         if self.tapCount == 1 {

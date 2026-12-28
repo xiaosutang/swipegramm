@@ -1427,7 +1427,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         super.didLoad()
         
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
-        recognizer.tapActionAtPoint = { [weak self] point in
+        recognizer.tapActionAtPoint = { [weak self, weak recognizer] point in
+            recognizer?.recognizeTripleTap = SwipeGramSettings.isTripleTapForwardEnabled
             if let strongSelf = self {
                 if let item = strongSelf.item, let subject = item.associatedData.subject, case let .messageOptions(_, _, info) = subject {
                     if case let .link(link) = info {
@@ -6683,6 +6684,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         switch recognizer.state {
         case .ended:
             if let (gesture, location) = recognizer.lastRecognizedGestureAndLocation, let item = self.item {
+                if recognizer.lastRecognizedTripleTap {
+                    self.mainContainerNode.cancelGesture()
+                    if !item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected() && !item.message.containsSecretMedia {
+                        let isForwardingDisabled = (item.message.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
+                        let hasRestrictedMedia = item.message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent })
+                        if !isForwardingDisabled && !hasRestrictedMedia {
+                            item.controllerInteraction.forwardMessages([item.message])
+                        }
+                    }
+                    return
+                }
                 if let action = self.gestureRecognized(gesture: gesture, location: location, recognizer: nil) {
                     if case .doubleTap = gesture {
                         self.mainContainerNode.cancelGesture()

@@ -348,6 +348,37 @@ public func chatMessageGalleryControllerData(
                     isInChatLocationHistory = .single(chatLocation?.peerId == message.id.peerId)
                 }
                 
+                let swipeGramVerticalMode: SwipeGramGalleryPagingMode? = {
+                    let configuredMode = SwipeGramSettings.galleryPagingMode
+                    guard configuredMode != .off else {
+                        return nil
+                    }
+                    let isVideo: Bool
+                    if let file = galleryMedia as? TelegramMediaFile, file.isVideo && !file.isAnimated {
+                        isVideo = true
+                    } else {
+                        isVideo = false
+                    }
+                    let isPhoto: Bool
+                    if galleryMedia is TelegramMediaImage {
+                        isPhoto = true
+                    } else if let file = galleryMedia as? TelegramMediaFile, !file.isVideo && file.mimeType.hasPrefix("image/") {
+                        isPhoto = true
+                    } else {
+                        isPhoto = false
+                    }
+                    switch configuredMode {
+                    case .off:
+                        return nil
+                    case .photosAndVideos:
+                        return (isVideo || isPhoto) ? configuredMode : nil
+                    case .videosOnly:
+                        return isVideo ? configuredMode : nil
+                    case .photosOnly:
+                        return isPhoto ? configuredMode : nil
+                    }
+                }()
+                
                 return .gallery(combineLatest(startState, isInChatLocationHistory)
                 |> deliverOnMainQueue
                 |> map { [navigationController] startState, isInChatLocationHistory in
@@ -359,7 +390,7 @@ public func chatMessageGalleryControllerData(
                     }
                     let gallery = GalleryController(context: context, source: source ?? (standalone ? .standaloneMessage(message, mediaSubject) : .peerMessagesAtId(messageId: message.id, chatLocation: openChatLocation, customTag: chatFilterTag, chatLocationContextHolder: openChatLocationContextHolder)), invertItemOrder: reverseMessageGalleryOrder, streamSingleVideo: stream, fromPlayingVideo: autoplayingVideo, landscape: landscape, timecode: startState.timecode, playbackRate: startState.rate, synchronousLoad: synchronousLoad, replaceRootController: { [weak navigationController] controller, ready in
                         navigationController?.replaceTopController(controller, animated: false, ready: ready)
-                    }, baseNavigationController: navigationController, actionInteraction: actionInteraction)
+                    }, baseNavigationController: navigationController, actionInteraction: actionInteraction, verticalPagingMode: swipeGramVerticalMode)
                     gallery.temporaryDoNotWaitForReady = autoplayingVideo
                     return gallery
                 })
