@@ -66,6 +66,175 @@ final class SwipeVideoSourceStore {
     }
 }
 
+struct SwipeLikedVideoRef: Codable {
+    let peerId: Int64
+    let namespace: Int32
+    let messageId: Int32
+    let timestamp: Int32
+    let fileId: Int64
+    let width: Int32
+    let height: Int32
+    let sourceTitle: String
+    let likedAt: Double
+
+    var peer: PeerId {
+        return PeerId(self.peerId)
+    }
+
+    var id: MessageId {
+        return MessageId(peerId: PeerId(self.peerId), namespace: self.namespace, id: self.messageId)
+    }
+
+    var key: String {
+        return "\(self.peerId):\(self.namespace):\(self.messageId)"
+    }
+}
+
+struct SwipeLikedMonthGroup {
+    let monthStart: Date
+    let title: String
+    let items: [SwipeLikedVideoRef]
+}
+
+final class SwipeLikedVideoStore {
+    private let fileURL: URL?
+    private(set) var items: [SwipeLikedVideoRef] = []
+
+    init(context: AccountContext) {
+        let accountId = context.account.peerId.toInt64()
+        self.fileURL = SwipeLikedVideoStore.makeFileURL(accountId: accountId)
+        self.load()
+    }
+
+    private static func makeFileURL(accountId: Int64) -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let directory = base.appendingPathComponent("SwipeGram", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        }
+        return directory.appendingPathComponent("swipe-liked-videos-\(accountId).plist")
+    }
+
+    private func load() {
+        guard let fileURL = self.fileURL, let data = try? Data(contentsOf: fileURL) else {
+            return
+        }
+        if let decoded = try? PropertyListDecoder().decode([SwipeLikedVideoRef].self, from: data) {
+            self.items = decoded
+        }
+    }
+
+    private func save() {
+        guard let fileURL = self.fileURL else {
+            return
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        if let data = try? encoder.encode(self.items) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    static func monthStart(for date: Date) -> Date {
+        let calendar = Calendar(identifier: .gregorian)
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return calendar.date(from: components) ?? date
+    }
+
+    static func monthTitle(for monthStart: Date) -> String {
+        let calendar = Calendar(identifier: .gregorian)
+        let components = calendar.dateComponents([.year, .month], from: monthStart)
+        return "\(components.year ?? 0)年\(components.month ?? 0)月"
+    }
+
+    func monthGroups() -> [SwipeLikedMonthGroup] {
+        var grouped: [Date: [SwipeLikedVideoRef]] = [:]
+        for item in self.items {
+            let monthStart = SwipeLikedVideoStore.monthStart(for: Date(timeIntervalSince1970: item.likedAt))
+            grouped[monthStart, default: []].append(item)
+        }
+        return grouped.keys.sorted(by: >).map { monthStart in
+            let items = (grouped[monthStart] ?? []).sorted { $0.likedAt > $1.likedAt }
+            return SwipeLikedMonthGroup(monthStart: monthStart, title: SwipeLikedVideoStore.monthTitle(for: monthStart), items: items)
+        }
+    }
+
+    func refs(monthStart: Date?) -> [SwipeLikedVideoRef] {
+        let filtered: [SwipeLikedVideoRef]
+        if let monthStart = monthStart {
+            filtered = self.items.filter { SwipeLikedVideoStore.monthStart(for: Date(timeIntervalSince1970: $0.likedAt)) == monthStart }
+        } else {
+            filtered = self.items
+        }
+        return filtered.sorted { $0.likedAt > $1.likedAt }
+    }
+
+    func isLiked(messageId: MessageId) -> Bool {
+        let key = "\(messageId.peerId.toInt64()):\(messageId.namespace):\(messageId.id)"
+        return self.items.contains(where: { $0.key == key })
+    }
+
+    func add(_ item: SwipeVideoItem) {
+        let key = "\(item.messageId.peerId.toInt64()):\(item.messageId.namespace):\(item.messageId.id)"
+        let file = item.file
+        if let index = self.items.firstIndex(where: { $0.key == key }) {
+            let existing = self.items[index]
+            self.items[index] = SwipeLikedVideoRef(
+                peerId: existing.peerId,
+                namespace: existing.namespace,
+                messageId: existing.messageId,
+                timestamp: item.index.timestamp,
+                fileId: file.fileId.id,
+                width: file.dimensions?.width ?? 0,
+                height: file.dimensions?.height ?? 0,
+                sourceTitle: item.sourceTitle,
+                likedAt: existing.likedAt
+            )
+        } else {
+            self.items.append(SwipeLikedVideoRef(
+                peerId: item.messageId.peerId.toInt64(),
+                namespace: item.messageId.namespace,
+                messageId: item.messageId.id,
+                timestamp: item.index.timestamp,
+                fileId: file.fileId.id,
+                width: file.dimensions?.width ?? 0,
+                height: file.dimensions?.height ?? 0,
+                sourceTitle: item.sourceTitle,
+                likedAt: Date().timeIntervalSince1970
+            ))
+        }
+        self.save()
+    }
+
+    func remove(messageId: MessageId) {
+        let key = "\(messageId.peerId.toInt64()):\(messageId.namespace):\(messageId.id)"
+        self.remove(keys: Set([key]))
+    }
+
+    func remove(keys: Set<String>) {
+        let before = self.items.count
+        self.items.removeAll(where: { keys.contains($0.key) })
+        if self.items.count != before {
+            self.save()
+        }
+    }
+}
+
+public enum SwipeVideoFeedMode {
+    case sources
+    case liked(monthStart: Date?)
+    case peer(peerId: EnginePeer.Id, chatLocation: ChatLocation, title: String)
+
+    var isSources: Bool {
+        if case .sources = self {
+            return true
+        }
+        return false
+    }
+}
+
 private struct SwipeVideoPageResult {
     let peerId: EnginePeer.Id
     let messages: [Message]
@@ -113,6 +282,10 @@ final class SwipeVideoFeedLoader {
     private let watchedDefaultsKey: String
     private let recentlyShownDefaultsKey: String
     private let poolCacheURL: URL?
+    private let mode: SwipeVideoFeedMode
+    private let likedStore: SwipeLikedVideoStore?
+    private let scanChatLocation: ChatLocation?
+    private let overrideTitle: (EnginePeer.Id, String)?
 
     private static let maxWatchedKeys: Int = 500
     private static let maxRecentlyShownKeys: Int = 30
@@ -120,9 +293,21 @@ final class SwipeVideoFeedLoader {
     private static let initialBatchSize: Int = 40
     private static let batchSize: Int = 40
     private static let scanPageSize: Int = 100
-    private static let maxVideosPerSource: Int = 400
-    private static let maxScanPagesPerRun: Int = 12
     private static let scanPageDelay: Double = 0.35
+
+    private var maxVideosPerSource: Int {
+        if case .peer = self.mode {
+            return 1000
+        }
+        return 400
+    }
+
+    private var maxScanPagesPerRun: Int {
+        if case .peer = self.mode {
+            return 30
+        }
+        return 12
+    }
 
     private var sourcePeerIds: [EnginePeer.Id] = []
     private var peerTitles: [EnginePeer.Id: String] = [:]
@@ -150,12 +335,34 @@ final class SwipeVideoFeedLoader {
     var onUpdate: ((Bool) -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
 
-    init(context: AccountContext) {
+    init(context: AccountContext, mode: SwipeVideoFeedMode = .sources, likedStore: SwipeLikedVideoStore? = nil) {
         self.context = context
+        self.mode = mode
+        self.likedStore = likedStore
         let accountId = context.account.peerId.toInt64()
         self.watchedDefaultsKey = "SwipeVideoFeed.\(accountId).watchedKeys"
         self.recentlyShownDefaultsKey = "SwipeVideoFeed.\(accountId).recentlyShownKeys"
-        self.poolCacheURL = SwipeVideoFeedLoader.makePoolCacheFileURL(accountId: accountId)
+
+        var cacheScope: String? = "default"
+        var initialPeerIds: [EnginePeer.Id] = []
+        var initialTitle: (EnginePeer.Id, String)?
+        var initialChatLocation: ChatLocation?
+        switch mode {
+        case .sources:
+            break
+        case .liked:
+            cacheScope = nil
+        case let .peer(peerId, chatLocation, title):
+            initialPeerIds = [peerId]
+            initialTitle = (peerId, title)
+            initialChatLocation = chatLocation
+            cacheScope = "peer-\(peerId.toInt64())-thread-\(chatLocation.threadId ?? 0)"
+        }
+        self.sourcePeerIds = initialPeerIds
+        self.overrideTitle = initialTitle
+        self.scanChatLocation = initialChatLocation
+        self.poolCacheURL = SwipeVideoFeedLoader.makePoolCacheFileURL(accountId: accountId, scope: cacheScope)
+
         let defaults = UserDefaults.standard
         if let stored = defaults.stringArray(forKey: self.watchedDefaultsKey) {
             self.watchedKeys = stored
@@ -218,7 +425,10 @@ final class SwipeVideoFeedLoader {
         UserDefaults.standard.set(self.recentlyShownKeys, forKey: self.recentlyShownDefaultsKey)
     }
 
-    private static func makePoolCacheFileURL(accountId: Int64) -> URL? {
+    private static func makePoolCacheFileURL(accountId: Int64, scope: String?) -> URL? {
+        guard let scope = scope else {
+            return nil
+        }
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
@@ -226,7 +436,10 @@ final class SwipeVideoFeedLoader {
         if !FileManager.default.fileExists(atPath: directory.path) {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
         }
-        return directory.appendingPathComponent("swipe-video-pool-\(accountId).plist")
+        if scope == "default" {
+            return directory.appendingPathComponent("swipe-video-pool-\(accountId).plist")
+        }
+        return directory.appendingPathComponent("swipe-video-pool-\(accountId)-\(scope).plist")
     }
 
     private func loadPoolCache() {
@@ -266,6 +479,10 @@ final class SwipeVideoFeedLoader {
         }
     }
 
+    private func makeRef(liked: SwipeLikedVideoRef) -> SwipeVideoRef {
+        return SwipeVideoRef(peerId: liked.peerId, namespace: liked.namespace, messageId: liked.messageId, timestamp: liked.timestamp, fileId: liked.fileId, width: liked.width, height: liked.height)
+    }
+
     private func makeRef(message: Message) -> SwipeVideoRef? {
         guard let file = swipeVideoFileForMessage(message) else {
             return nil
@@ -291,15 +508,15 @@ final class SwipeVideoFeedLoader {
                 added.append(ref)
             }
         }
-        if cache.videos.count > SwipeVideoFeedLoader.maxVideosPerSource {
+        if cache.videos.count > self.maxVideosPerSource {
             cache.videos.sort { $0.timestamp > $1.timestamp }
-            cache.videos = Array(cache.videos.prefix(SwipeVideoFeedLoader.maxVideosPerSource))
+            cache.videos = Array(cache.videos.prefix(self.maxVideosPerSource))
         }
         return added
     }
 
     private func sourceHasMore(_ cache: SwipeVideoSourceCache) -> Bool {
-        return cache.hasMore && cache.earliestIndex != nil && cache.videos.count < SwipeVideoFeedLoader.maxVideosPerSource
+        return cache.hasMore && cache.earliestIndex != nil && cache.videos.count < self.maxVideosPerSource
     }
 
     private func hasAnySourceMore() -> Bool {
@@ -371,6 +588,25 @@ final class SwipeVideoFeedLoader {
         self.hasMore = false
         self.pruneCaches()
 
+        if case let .liked(monthStart) = self.mode {
+            let likedRefs = self.likedStore?.refs(monthStart: monthStart) ?? []
+            if likedRefs.isEmpty {
+                self.setLoading(false)
+                self.hasMore = false
+                self.onUpdate?(true)
+                return
+            }
+            self.peerTitles = [:]
+            for likedRef in likedRefs {
+                self.peerTitles[likedRef.peer] = likedRef.sourceTitle
+            }
+            self.setLoading(true)
+            self.pendingRefs = self.shuffleRefs(likedRefs.map { self.makeRef(liked: $0) })
+            let batchRefs = self.takePendingRefs(count: SwipeVideoFeedLoader.initialBatchSize)
+            self.hydrateRefs(batchRefs, isReload: true)
+            return
+        }
+
         let peerIds = self.sourcePeerIds
         if peerIds.isEmpty {
             self.setLoading(false)
@@ -397,6 +633,9 @@ final class SwipeVideoFeedLoader {
                 return
             }
             self.peerTitles = titles
+            if let overrideTitle = self.overrideTitle {
+                self.peerTitles[overrideTitle.0] = overrideTitle.1
+            }
             self.startInitialPages()
         }))
     }
@@ -526,6 +765,9 @@ final class SwipeVideoFeedLoader {
         if changed {
             self.savePoolCache()
         }
+        if case .liked = self.mode {
+            self.likedStore?.remove(keys: keys)
+        }
     }
 
     func loadMore() {
@@ -544,7 +786,7 @@ final class SwipeVideoFeedLoader {
     private func startBackgroundScan() {
         self.scanDisposable.set(nil)
         self.scanGeneration += 1
-        self.scanPagesRemaining = SwipeVideoFeedLoader.maxScanPagesPerRun
+        self.scanPagesRemaining = self.maxScanPagesPerRun
         self.scanSourceCursor = 0
         self.scanNextPage()
     }
@@ -606,7 +848,7 @@ final class SwipeVideoFeedLoader {
         let refs = olderMessages.compactMap { self.makeRef(message: $0) }
         let addedRefs = self.mergeRefs(refs, into: &cache)
         cache.earliestIndex = earliest
-        cache.hasMore = result.hasMore && cache.videos.count < SwipeVideoFeedLoader.maxVideosPerSource
+        cache.hasMore = result.hasMore && cache.videos.count < self.maxVideosPerSource
         cache.lastScanAt = Date().timeIntervalSince1970
         self.sourceCaches[peerId] = cache
         self.savePoolCache()
@@ -653,7 +895,7 @@ final class SwipeVideoFeedLoader {
         return preloadedChatHistoryViewForLocation(
             ChatHistoryLocationInput(content: location, id: locationId),
             context: self.context,
-            chatLocation: .peer(id: peerId),
+            chatLocation: self.scanChatLocation ?? .peer(id: peerId),
             subject: nil,
             chatLocationContextHolder: holder,
             fixedCombinedReadStates: nil,

@@ -13,7 +13,10 @@ import UndoUI
 public final class SwipeVideoFeedController: ViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     private let context: AccountContext
     private let sourceStore = SwipeVideoSourceStore()
+    private let mode: SwipeVideoFeedMode
+    private let likedStore: SwipeLikedVideoStore
     private let loader: SwipeVideoFeedLoader
+    private var pendingStartMessageId: MessageId?
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
 
@@ -68,10 +71,14 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     private var saveDisposables: [MessageId: Disposable] = [:]
     private let actionDisposable = MetaDisposable()
 
-    public init(context: AccountContext) {
+    public init(context: AccountContext, mode: SwipeVideoFeedMode = .sources, startMessageId: MessageId? = nil) {
         self.context = context
+        self.mode = mode
+        self.pendingStartMessageId = startMessageId
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        self.loader = SwipeVideoFeedLoader(context: context)
+        let likedStore = SwipeLikedVideoStore(context: context)
+        self.likedStore = likedStore
+        self.loader = SwipeVideoFeedLoader(context: context, mode: mode, likedStore: likedStore)
 
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .vertical
@@ -84,7 +91,14 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
 
         self.statusBar.statusBarStyle = .White
         self.supportedOrientations = ViewControllerSupportedOrientations(regularSize: .portrait, compactSize: .portrait)
-        self.title = "短视频"
+        switch mode {
+        case .sources:
+            self.title = "短视频"
+        case let .liked(monthStart):
+            self.title = monthStart.map { SwipeLikedVideoStore.monthTitle(for: $0) } ?? "点赞的视频"
+        case let .peer(_, _, title):
+            self.title = title
+        }
 
         self.tabBarItem.title = "短视频"
         let icon = UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 27.0, weight: .medium))?.withRenderingMode(.alwaysTemplate)
@@ -168,6 +182,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.displayNode.view.addSubview(self.collectionView)
         self.displayNode.view.addSubview(self.emptyLabel)
         self.overlayView.updatePresentationData(self.presentationData)
+        self.overlayView.setSourceButtonHidden(!self.mode.isSources)
         self.displayNode.view.addSubview(self.overlayView)
         self.displayNodeDidLoad()
 
@@ -228,7 +243,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         self.isAppeared = true
         if !self.hasStartedLoading {
             self.hasStartedLoading = true
-            self.loader.setSources(self.sourceStore.peerIds)
+            if self.mode.isSources {
+                self.loader.setSources(self.sourceStore.peerIds)
+            }
             self.loader.reload()
         }
         self.updatePlaybackState()
@@ -246,7 +263,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             disposable.dispose()
         }
         self.saveDisposables.removeAll()
-        self.loader.setSources(self.sourceStore.peerIds)
+        if self.mode.isSources {
+            self.loader.setSources(self.sourceStore.peerIds)
+        }
         self.loader.reload()
     }
 
@@ -267,6 +286,13 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
             self.collectionView.reloadData()
             self.collectionView.setContentOffset(CGPoint(x: 0.0, y: 0.0), animated: false)
             self.refreshControl.endRefreshing()
+            if let pendingStartMessageId = self.pendingStartMessageId, let index = self.items.firstIndex(where: { $0.messageId == pendingStartMessageId }) {
+                self.pendingStartMessageId = nil
+                self.currentIndex = index
+                self.collectionView.layoutIfNeeded()
+                let pageHeight = max(1.0, self.collectionView.bounds.height)
+                self.collectionView.setContentOffset(CGPoint(x: 0.0, y: CGFloat(index) * pageHeight), animated: false)
+            }
         } else if oldCount > 0 && self.items.count > oldCount {
             let indexPaths = (oldCount ..< self.items.count).map { IndexPath(item: $0, section: 0) }
             self.collectionView.performBatchUpdates({
@@ -284,12 +310,29 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         let isEmpty = self.items.isEmpty
         self.emptyLabel.isHidden = !isEmpty
         if isEmpty {
-            if self.sourceStore.peerIds.isEmpty {
-                self.emptyLabel.text = "还没有视频来源\n点击右上角按钮添加 Bot、频道或群组"
-            } else if self.loader.isLoading {
-                self.emptyLabel.text = "正在加载视频..."
-            } else {
-                self.emptyLabel.text = "所选来源暂时没有视频\n下拉可刷新"
+            switch self.mode {
+            case .sources:
+                if self.sourceStore.peerIds.isEmpty {
+                    self.emptyLabel.text = "还没有视频来源\n点击右上角按钮添加 Bot、频道或群组"
+                } else if self.loader.isLoading {
+                    self.emptyLabel.text = "正在加载视频..."
+                } else {
+                    self.emptyLabel.text = "所选来源暂时没有视频\n下拉可刷新"
+                }
+            case .liked:
+                if self.likedStore.items.isEmpty {
+                    self.emptyLabel.text = "还没有点赞的视频\n在短视频中点赞后会出现在这里"
+                } else if self.loader.isLoading {
+                    self.emptyLabel.text = "正在加载视频..."
+                } else {
+                    self.emptyLabel.text = "点赞的视频暂时无法加载\n下拉可刷新"
+                }
+            case .peer:
+                if self.loader.isLoading {
+                    self.emptyLabel.text = "正在加载视频..."
+                } else {
+                    self.emptyLabel.text = "这里暂时没有视频\n下拉可刷新"
+                }
             }
         }
         self.overlayView.setContentVisible(!isEmpty)
@@ -410,6 +453,9 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
     }
 
     private func openSourceManagement() {
+        guard self.mode.isSources else {
+            return
+        }
         let controller = SwipeVideoSourceListController(context: self.context, sourceStore: self.sourceStore, onUpdated: { [weak self] in
             guard let self else {
                 return
@@ -475,6 +521,11 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
         }
         let _ = updateMessageReactionsInteractively(account: self.context.account, messageIds: [message.id], reactions: mappedReactions, isLarge: false, storeAsRecentlyUsed: false).startStandalone()
 
+        if currentlyLiked {
+            self.likedStore.remove(messageId: item.messageId)
+        } else {
+            self.likedStore.add(item)
+        }
         self.likeOverrides[item.messageId] = !currentlyLiked
         self.updateOverlayForCurrentItem()
         HapticFeedback().tap()

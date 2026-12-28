@@ -28,6 +28,7 @@ enum SettingsDestination {
     case edit
     case proxy
     case profile
+    case swipeGram
     case stories
     case savedMessages
     case recentCalls
@@ -128,6 +129,8 @@ extension SettingsScreen {
             self.activateEdit()
         case .proxy:
             self.push(proxySettingsController(context: context))
+        case .swipeGram:
+            self.parentController?.openSwipeGramSpace()
         case .profile:
             guard let peer = self.currentData?.peer else {
                 return

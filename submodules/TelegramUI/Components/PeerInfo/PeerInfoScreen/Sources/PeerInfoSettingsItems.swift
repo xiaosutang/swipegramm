@@ -154,6 +154,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_MyProfile, icon: PresentationResourcesSettings.myProfile, action: {
             interaction.openSettings(.profile)
         }))
+        let swipeGramIcon = generateTintedImage(image: UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium)), color: presentationData.theme.list.itemAccentColor)
+        items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 1, text: "SwipeGram 功能空间", icon: swipeGramIcon, action: {
+            interaction.openSettings(.swipeGram)
+        }))
         
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString

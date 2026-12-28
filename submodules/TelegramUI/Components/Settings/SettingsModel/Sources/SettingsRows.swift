@@ -107,6 +107,7 @@ public enum SettingsRow: Equatable {
     case account(SettingsAccount)
     case addAccount
     case myProfile
+    case swipeGram
     /// Money: the balance as its label above 0.01 TON; the NEW pill after its title always.
     case wallet(showsBalance: Bool)
     case proxy(SettingsProxyState)
@@ -194,7 +195,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if !f.otherAccounts.isEmpty {
         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
     }
-    rows[.myProfile] = [.myProfile]
+    rows[.myProfile] = [.myProfile, .swipeGram]
     if f.walletAvailable {
         rows[.wallet] = [.wallet(showsBalance: (f.walletBalanceNano ?? 0) > settingsWalletBalanceThreshold)]
     }

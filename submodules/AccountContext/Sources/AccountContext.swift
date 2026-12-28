@@ -1169,6 +1169,8 @@ public protocol TelegramRootControllerInterface: NavigationController {
         
     func openContacts()
     func openSettings(edit: Bool)
+    func openSwipeGramSpace()
+    func openSwipeVideoFeed(peerId: EnginePeer.Id, chatLocation: ChatLocation, title: String)
     func openBirthdaySetup()
     func openPhotoSetup(completedWithUploadingImage: @escaping (UIImage, Signal<PeerInfoAvatarUploadStatus, NoError>) -> UIView?)
     func openAvatars()

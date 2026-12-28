@@ -94,6 +94,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     
     private var applicationInFocusDisposable: Disposable?
     private var storyUploadEventsDisposable: Disposable?
+
+    private var serverShowCallsTab: Bool = true
+    private var serverShowNewsTab: Bool = true
     
     override public var minimizedContainer: MinimizedContainer? {
         didSet {
@@ -125,6 +128,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
         })
         
+        NotificationCenter.default.addObserver(self, selector: #selector(self.swipeGramTabSettingsDidChange), name: SwipeGramTabSettings.didChangeNotification, object: nil)
+
         if context.sharedContext.applicationBindings.isMainApp {
             self.applicationInFocusDisposable = (context.sharedContext.applicationBindings.applicationIsActive
             |> distinctUntilChanged
@@ -148,10 +153,15 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     deinit {
+        NotificationCenter.default.removeObserver(self)
         self.permissionsDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
         self.storyUploadEventsDisposable?.dispose()
+    }
+
+    @objc private func swipeGramTabSettingsDidChange() {
+        self.updateRootControllers(showCallsTab: self.serverShowCallsTab, showNewsTab: self.serverShowNewsTab)
     }
     
     public func getContactsController() -> ViewController? {
@@ -232,10 +242,16 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             self?.openChatsController(activateSearch: false)
         }
         
-        if showCallsTab {
+        self.serverShowCallsTab = showCallsTab
+        self.serverShowNewsTab = showNewsTab
+        let tabSettings = SwipeGramTabSettings()
+        if tabSettings.showContactsTab {
+            controllers.append(contactsController)
+        }
+        if showCallsTab && tabSettings.showCallsTab {
             controllers.append(callListController)
         }
-        if showNewsTab {
+        if showNewsTab && tabSettings.showNewsTab {
             controllers.append(newsController)
         }
         controllers.append(chatListController)
@@ -285,11 +301,17 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
+        self.serverShowCallsTab = showCallsTab
+        self.serverShowNewsTab = showNewsTab
+        let tabSettings = SwipeGramTabSettings()
         var controllers: [ViewController] = []
-        if showCallsTab {
-            controllers.append(self.callListController!)
+        if tabSettings.showContactsTab, let contactsController = self.contactsController {
+            controllers.append(contactsController)
         }
-        if showNewsTab, let newsController = self.newsController {
+        if showCallsTab && tabSettings.showCallsTab, let callListController = self.callListController {
+            controllers.append(callListController)
+        }
+        if showNewsTab && tabSettings.showNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
         controllers.append(self.chatListController!)
@@ -336,6 +358,16 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             self.popToRoot(animated: false)
         }
         let controller = SwipeVideoFeedController(context: self.context)
+        self.pushViewController(controller, animated: true)
+    }
+
+    public func openSwipeGramSpace() {
+        let controller = SwipeGramSpaceController(context: self.context)
+        self.pushViewController(controller, animated: true)
+    }
+
+    public func openSwipeVideoFeed(peerId: EnginePeer.Id, chatLocation: ChatLocation, title: String) {
+        let controller = SwipeVideoFeedController(context: self.context, mode: .peer(peerId: peerId, chatLocation: chatLocation, title: title))
         self.pushViewController(controller, animated: true)
     }
     

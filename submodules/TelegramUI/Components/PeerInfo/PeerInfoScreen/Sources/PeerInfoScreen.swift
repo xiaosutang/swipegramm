@@ -198,6 +198,7 @@ enum PeerInfoSettingsSection {
     case powerSaving
     case businessSetup
     case profile
+    case swipeGram
     case premiumManagement
     case stars
     case ton
@@ -1540,6 +1541,20 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             
             self.performNavigationButtonAction?(.postStory, nil, nil)
+        }
+
+        self.paneContainerNode.openVideoFeed = { [weak self] in
+            guard let self else {
+                return
+            }
+            let presentationData = self.presentationData
+            var title = self.data?.peer?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? ""
+            if case .replyThread = self.chatLocation, let threadData = self.data?.threadData, !threadData.info.title.isEmpty {
+                title = threadData.info.title
+            }
+            if let rootController = self.controller?.parentController ?? (self.context.sharedContext.mainWindow?.viewController as? TelegramRootControllerInterface) {
+                rootController.openSwipeVideoFeed(peerId: self.peerId, chatLocation: self.chatLocation, title: title)
+            }
         }
 
         self.paneContainerNode.paneDidScroll = { [weak self] in

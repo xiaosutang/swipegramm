@@ -167,6 +167,9 @@ enum SettingsRowBuilder {
                     cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: botIcons[bot.peer.id] ?? UIImage(), title: bot.shortName, value: .none, titleBadge: titleBadge, rowsContext: c, contents: &contents))
                 case .myProfile:
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
+                case .swipeGram:
+                    let swipeGramIcon = UIImage(systemName: "play.rectangle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium)).flatMap { generateTintedImage(image: $0, color: theme.list.itemAccentColor) }
+                    cardRows.append(disclosure("swipeGram", icon: swipeGramIcon, title: "SwipeGram 功能空间", destination: .swipeGram))
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
                     if showsBalance, let balance = data.globalSettings?.walletBalance {

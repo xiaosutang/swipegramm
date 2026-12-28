@@ -251,6 +251,7 @@ final class SwipeVideoFeedOverlayView: UIView {
     private let playbackIndicatorView = UIImageView()
     private var isContentVisible: Bool = true
     private var isChromeHidden: Bool = false
+    private var isSourceButtonSuppressed: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -402,10 +403,17 @@ final class SwipeVideoFeedOverlayView: UIView {
         }
     }
 
+    func setSourceButtonHidden(_ hidden: Bool) {
+        if self.isSourceButtonSuppressed != hidden {
+            self.isSourceButtonSuppressed = hidden
+            self.updateChromeVisibility()
+        }
+    }
+
     private func updateChromeVisibility() {
         let chromeVisible = !self.isChromeHidden
         self.backButton.isHidden = !chromeVisible
-        self.sourceButton.isHidden = !chromeVisible
+        self.sourceButton.isHidden = !chromeVisible || self.isSourceButtonSuppressed
         self.topGradientLayer.isHidden = !chromeVisible
 
         let contentVisible = self.isContentVisible && chromeVisible

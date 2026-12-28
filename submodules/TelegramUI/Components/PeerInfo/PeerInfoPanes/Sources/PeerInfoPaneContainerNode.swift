@@ -226,6 +226,59 @@ private final class GiftsTabItemComponent: Component {
     }
 }
 
+private final class SwipeVideoTabIconComponent: Component {
+    let theme: PresentationTheme
+    let tintsTitle: Bool
+
+    init(theme: PresentationTheme, tintsTitle: Bool = false) {
+        self.theme = theme
+        self.tintsTitle = tintsTitle
+    }
+
+    static func ==(lhs: SwipeVideoTabIconComponent, rhs: SwipeVideoTabIconComponent) -> Bool {
+        if lhs.theme !== rhs.theme {
+            return false
+        }
+        if lhs.tintsTitle != rhs.tintsTitle {
+            return false
+        }
+        return true
+    }
+
+    final class View: UIView {
+        private let imageView = UIImageView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+
+            self.imageView.contentMode = .center
+            self.imageView.isUserInteractionEnabled = false
+            self.addSubview(self.imageView)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        func update(component: SwipeVideoTabIconComponent, availableSize: CGSize, state: State, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
+            let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+            self.imageView.image = UIImage(systemName: "play.rectangle.fill", withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
+            self.imageView.tintColor = component.tintsTitle ? .white : component.theme.chat.inputPanel.panelControlColor
+            let size = CGSize(width: 24.0, height: 20.0)
+            self.imageView.frame = CGRect(origin: CGPoint(), size: size)
+            return size
+        }
+    }
+
+    func makeView() -> View {
+        return View(frame: CGRect())
+    }
+
+    func update(view: View, availableSize: CGSize, state: State, environment: Environment<EnvironmentType>, transition: ComponentTransition) -> CGSize {
+        return view.update(component: self, availableSize: availableSize, state: state, environment: environment, transition: transition)
+    }
+}
+
 public final class PeerInfoPaneTabsContainerPaneNode: ASDisplayNode {
     private let pressed: () -> Void
     
@@ -685,6 +738,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
 
     public var openMediaCalendar: (() -> Void)?
     public var openAddStory: (() -> Void)?
+    public var openVideoFeed: (() -> Void)?
     public var openShareLink: ((String) -> Void)?
     public var paneDidScroll: (() -> Void)?
     
@@ -1427,6 +1481,28 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
         
         let tabsSideInset: CGFloat = sideInset + 16.0
+
+        let showsVideoTab: Bool = {
+            if self.openVideoFeed == nil {
+                return false
+            }
+            guard let peer = data?.peer, case let .channel(channel) = peer, channel.isForum, availablePanes.contains(.media) else {
+                return false
+            }
+            return true
+        }()
+        var tabItems: [(id: AnyHashable, paneKey: PeerInfoPaneKey?)] = []
+        var didInsertVideoTab = false
+        for paneKey in availablePanes {
+            if paneKey == .media && showsVideoTab && !didInsertVideoTab {
+                tabItems.append((id: AnyHashable("swipeGramVideoTab"), paneKey: nil))
+                didInsertVideoTab = true
+            }
+            tabItems.append((id: AnyHashable(paneKey), paneKey: paneKey))
+        }
+        if showsVideoTab && !didInsertVideoTab {
+            tabItems.insert((id: AnyHashable("swipeGramVideoTab"), paneKey: nil), at: 0)
+        }
         
         let tabsContainerSize = CGSize(width: size.width - self.stripInsets.left - self.stripInsets.right - tabsSideInset * 2.0, height: tabsHeight)
         let tabsContainerEffectiveSize = self.tabsContainer.update(
@@ -1434,7 +1510,22 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
             component: AnyComponent(HorizontalTabsComponent(
                 context: self.context,
                 theme: presentationData.theme,
-                tabs: availablePanes.map { paneKey -> HorizontalTabsComponent.Tab in
+                tabs: tabItems.map { tabItem -> HorizontalTabsComponent.Tab in
+                    if tabItem.paneKey == nil {
+                        return HorizontalTabsComponent.Tab(
+                            id: tabItem.id,
+                            content: .custom(AnyComponent(SwipeVideoTabIconComponent(theme: presentationData.theme, tintsTitle: self.tintsTabTitles))),
+                            badge: nil,
+                            action: { [weak self] in
+                                self?.openVideoFeed?()
+                            },
+                            contextAction: nil,
+                            deleteAction: nil,
+                            accessibilityLabel: "播放群组视频",
+                            contextAccessibilityLabel: presentationData.strings.Common_More
+                        )
+                    }
+                    let paneKey = tabItem.paneKey!
                     var canReorder = false
                     let content: HorizontalTabsComponent.Tab.Content
                     switch paneKey {
@@ -1495,7 +1586,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                     }
                     
                     return HorizontalTabsComponent.Tab(
-                        id: AnyHashable(paneKey),
+                        id: tabItem.id,
                         content: content,
                         badge: nil,
                         action: { [weak self] in
@@ -1544,7 +1635,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                 },
                 // A lone tab has no pill: the bar fits its tabs, so the pill would fill the whole capsule and leave
                 // only its border, reading as a bare chip. Its title sits on the glass capsule instead.
-                selectedTab: availablePanes.count > 1 ? self.currentPaneKey.flatMap { HorizontalTabsComponent.Tab.Id($0) } : nil,
+                selectedTab: tabItems.count > 1 ? self.currentPaneKey.flatMap { HorizontalTabsComponent.Tab.Id($0) } : nil,
                 isEditing: false,
                 layout: .fit,
                 liftWhileSwitching: deviceMetrics.type != .tablet,
