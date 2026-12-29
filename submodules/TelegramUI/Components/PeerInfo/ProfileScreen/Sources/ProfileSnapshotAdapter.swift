@@ -217,7 +217,7 @@ extension ProfileSnapshot {
         if SwipeGramSettings.showsUserDCInProfile {
             let isSelf = user.id == context.account.peerId
             if isSelf {
-                self.datacenter = "\(context.account.masterDatacenterId)"
+                self.datacenter = "\(Int32(context.account.network.datacenterId))"
             } else if let resource = user.photo.first?.resource as? CloudPeerPhotoSizeMediaResource {
                 self.datacenter = "\(resource.datacenterId)（头像）"
             }

@@ -242,7 +242,7 @@ func infoItems(
             let dc: Int32?
             let isSelf = user.id == context.account.peerId
             if isSelf {
-                dc = context.account.masterDatacenterId
+                dc = Int32(context.account.network.datacenterId)
             } else if let resource = user.photo.first?.resource as? CloudPeerPhotoSizeMediaResource {
                 dc = Int32(resource.datacenterId)
             } else {
