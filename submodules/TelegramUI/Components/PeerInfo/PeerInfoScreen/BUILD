@@ -115,7 +115,6 @@ swift_library(
         "//submodules/TelegramBaseController",
         "//submodules/TelegramCallsUI",
         "//submodules/TelegramCore",
-        "//submodules/Postbox:Postbox",
         "//submodules/TelegramIntents",
         "//submodules/TelegramNotices",
         "//submodules/TelegramPresentationData",

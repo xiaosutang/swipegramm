@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import UIKit
 import Display
 import SwiftSignalKit
@@ -121,7 +120,7 @@ final class ProfileSafetyHandler: ProfileActionHandler {
         guard let peerId = self.environment.peerId(for: .user) else {
             return
         }
-        SwipeGramSettings.setUserBlocked(peerId.toInt64(), blocked: blocked)
+        SwipeGramSettings.setUserBlocked(peerId.id._internalGetInt64Value(), blocked: blocked)
         self.environment.toast(.universal(animation: "anim_banned", scale: 0.066, colors: [:], title: blocked ? "已屏蔽对方所有发言" : "已取消屏蔽对方发言", text: "", customUndoText: nil, timeout: nil))
     }
 

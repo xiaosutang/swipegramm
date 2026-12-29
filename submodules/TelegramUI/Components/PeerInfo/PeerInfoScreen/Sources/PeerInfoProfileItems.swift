@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import UIKit
 import Display
 import AccountContext
@@ -235,7 +234,7 @@ func infoItems(
         }
 
         if SwipeGramSettings.showsUserIDInProfile {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemUserID, label: "TGID", text: "\(user.id.toInt64())", textColor: .primary, action: nil, requestLayout: { animated in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemUserID, label: "TGID", text: "\(user.id.id._internalGetInt64Value())", textColor: .primary, action: nil, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
         }

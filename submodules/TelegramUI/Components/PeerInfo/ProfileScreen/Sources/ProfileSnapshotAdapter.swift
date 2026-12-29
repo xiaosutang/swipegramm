@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import UIKit
 import TelegramCore
 import TelegramPresentationData
@@ -203,7 +202,7 @@ extension ProfileSnapshot {
                 autoDeleteSeconds: autoDeleteSeconds,
                 sharingDisabled: sharingDisabled,
                 canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId),
-                isLocallyBlocked: SwipeGramSettings.isUserBlocked(user.id.toInt64())
+                isLocallyBlocked: SwipeGramSettings.isUserBlocked(user.id.id._internalGetInt64Value())
             ),
             rowContext: ProfileRowContext(
                 accountIsFromUS: accountIsFromUS,
@@ -213,7 +212,7 @@ extension ProfileSnapshot {
         )
         self.hasCommunity = data.linkedCommunityData != nil
         if SwipeGramSettings.showsUserIDInProfile {
-            self.userID = "\(user.id.toInt64())"
+            self.userID = "\(user.id.id._internalGetInt64Value())"
         }
         if SwipeGramSettings.showsUserDCInProfile {
             let isSelf = user.id == context.account.peerId
