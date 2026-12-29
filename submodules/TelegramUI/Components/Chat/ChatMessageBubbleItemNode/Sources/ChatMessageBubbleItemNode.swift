@@ -1428,7 +1428,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.tapActionAtPoint = { [weak self, weak recognizer] point in
-            recognizer?.recognizeTripleTap = self?.item?.context.account.id.int64.map { SwipeGramSettings.forAccount($0).isTripleTapForwardEnabled } ?? false
+            recognizer?.recognizeTripleTap = (self?.item?.context.account.id.int64).map { SwipeGramSettings.forAccount($0).isTripleTapForwardEnabled } ?? false
             if let strongSelf = self {
                 if let item = strongSelf.item, let subject = item.associatedData.subject, case let .messageOptions(_, _, info) = subject {
                     if case let .link(link) = info {
