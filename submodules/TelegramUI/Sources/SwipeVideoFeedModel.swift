@@ -28,12 +28,23 @@ func swipeVideoFileForMessage(_ message: Message) -> TelegramMediaFile? {
 }
 
 final class SwipeVideoSourceStore {
-    private static let defaultsKey = "SwipeVideoFeed.sourcePeerIds"
+    private static let legacyDefaultsKey = "SwipeVideoFeed.sourcePeerIds"
+    private static func defaultsKey(accountId: Int64) -> String {
+        return "SwipeVideoFeed.sourcePeerIds.account.\(accountId)"
+    }
 
+    private let accountId: Int64
     private(set) var peerIds: [EnginePeer.Id]
 
-    init() {
-        let stored = UserDefaults.standard.array(forKey: SwipeVideoSourceStore.defaultsKey) as? [NSNumber] ?? []
+    init(accountId: Int64) {
+        self.accountId = accountId
+        let defaults = UserDefaults.standard
+        let stored: [NSNumber]
+        if let scoped = defaults.array(forKey: SwipeVideoSourceStore.defaultsKey(accountId: accountId)) as? [NSNumber] {
+            stored = scoped
+        } else {
+            stored = defaults.array(forKey: SwipeVideoSourceStore.legacyDefaultsKey) as? [NSNumber] ?? []
+        }
         var result: [EnginePeer.Id] = []
         var seen = Set<EnginePeer.Id>()
         for number in stored {
@@ -62,7 +73,7 @@ final class SwipeVideoSourceStore {
 
     private func setPeerIds(_ ids: [EnginePeer.Id]) {
         self.peerIds = ids
-        UserDefaults.standard.set(ids.map { NSNumber(value: $0.toInt64()) }, forKey: SwipeVideoSourceStore.defaultsKey)
+        UserDefaults.standard.set(ids.map { NSNumber(value: $0.toInt64()) }, forKey: SwipeVideoSourceStore.defaultsKey(accountId: self.accountId))
     }
 }
 

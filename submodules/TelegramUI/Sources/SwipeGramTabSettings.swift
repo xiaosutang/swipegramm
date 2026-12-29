@@ -7,39 +7,57 @@ final class SwipeGramTabSettings {
     private static let showNewsKey = "SwipeGram.showNewsTab"
     private static let showContactsKey = "SwipeGram.showContactsTab"
 
+    private let accountId: Int64
+
+    init(accountId: Int64) {
+        self.accountId = accountId
+    }
+
+    private func scopedKey(_ base: String) -> String {
+        return "\(base).account.\(self.accountId)"
+    }
+
+    private func boolValue(_ base: String, defaultValue: Bool) -> Bool {
+        let defaults = UserDefaults.standard
+        let key = self.scopedKey(base)
+        if let value = defaults.object(forKey: key) as? NSNumber {
+            return value.boolValue
+        }
+        if let value = defaults.object(forKey: base) as? NSNumber {
+            return value.boolValue
+        }
+        return defaultValue
+    }
+
+    private func setBool(_ value: Bool, _ base: String) {
+        UserDefaults.standard.set(value, forKey: self.scopedKey(base))
+        NotificationCenter.default.post(name: SwipeGramTabSettings.didChangeNotification, object: nil)
+    }
+
     var showCallsTab: Bool {
         get {
-            if UserDefaults.standard.object(forKey: SwipeGramTabSettings.showCallsKey) == nil {
-                return true
-            }
-            return UserDefaults.standard.bool(forKey: SwipeGramTabSettings.showCallsKey)
+            return self.boolValue(SwipeGramTabSettings.showCallsKey, defaultValue: true)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramTabSettings.showCallsKey)
-            NotificationCenter.default.post(name: SwipeGramTabSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramTabSettings.showCallsKey)
         }
     }
 
     var showNewsTab: Bool {
         get {
-            if UserDefaults.standard.object(forKey: SwipeGramTabSettings.showNewsKey) == nil {
-                return true
-            }
-            return UserDefaults.standard.bool(forKey: SwipeGramTabSettings.showNewsKey)
+            return self.boolValue(SwipeGramTabSettings.showNewsKey, defaultValue: true)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramTabSettings.showNewsKey)
-            NotificationCenter.default.post(name: SwipeGramTabSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramTabSettings.showNewsKey)
         }
     }
 
     var showContactsTab: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramTabSettings.showContactsKey)
+            return self.boolValue(SwipeGramTabSettings.showContactsKey, defaultValue: false)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramTabSettings.showContactsKey)
-            NotificationCenter.default.post(name: SwipeGramTabSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramTabSettings.showContactsKey)
         }
     }
 }

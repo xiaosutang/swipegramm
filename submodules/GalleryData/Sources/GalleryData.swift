@@ -349,7 +349,7 @@ public func chatMessageGalleryControllerData(
                 }
                 
                 let swipeGramVerticalMode: SwipeGramGalleryPagingMode? = {
-                    let configuredMode = SwipeGramSettings.galleryPagingMode
+                    let configuredMode = SwipeGramSettings.forAccount(context.account.id.int64).galleryPagingMode
                     guard configuredMode != .off else {
                         return nil
                     }

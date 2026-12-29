@@ -17,6 +17,7 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import PeerInfoData
+import UndoUI
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -98,6 +99,14 @@ func infoItems(
     }
     
     if case let .user(user) = data.peer {
+        let swipeGram = SwipeGramSettings.forAccount(context.account.id.int64)
+        let copyValue: (String, String) -> Void = { value, title in
+            UIPasteboard.general.string = value
+            if let controller = interaction.getController() {
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                controller.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: title), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+            }
+        }
         let ItemCallList = 1000
         let ItemPersonalChannelHeader = 2000
         let ItemPersonalChannel = 2001
@@ -233,12 +242,15 @@ func infoItems(
             )
         }
 
-        if SwipeGramSettings.showsUserIDInProfile {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemUserID, label: "TGID", text: "\(user.id.id._internalGetInt64Value())", textColor: .primary, action: nil, requestLayout: { animated in
+        if swipeGram.showsUserIDInProfile {
+            let userIdValue = "\(user.id.id._internalGetInt64Value())"
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemUserID, label: "TGID", text: userIdValue, textColor: .primary, action: nil, longTapAction: { _ in
+                copyValue(userIdValue, "TGID 已复制")
+            }, requestLayout: { animated in
                 interaction.requestLayout(animated)
             }))
         }
-        if SwipeGramSettings.showsUserDCInProfile {
+        if swipeGram.showsUserDCInProfile {
             let dc: Int32?
             let isSelf = user.id == context.account.peerId
             if isSelf {
@@ -250,15 +262,27 @@ func infoItems(
             }
             if let dc {
                 let text = isSelf ? "\(dc)" : "\(dc)（头像）"
-                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemDatacenter, label: "DC", text: text, textColor: .primary, action: nil, requestLayout: { animated in
+                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemDatacenter, label: "DC", text: text, textColor: .primary, action: nil, longTapAction: { _ in
+                    copyValue("\(dc)", "DC 已复制")
+                }, requestLayout: { animated in
                     interaction.requestLayout(animated)
                 }))
             }
         }
-        if SwipeGramSettings.showsRegistrationDateInProfile, let cachedData = data.cachedData as? CachedUserData, let registrationDate = cachedData.peerStatusSettings?.registrationDate, !registrationDate.isEmpty {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemRegistrationDate, label: "注册日期", text: registrationDate, textColor: .primary, action: nil, requestLayout: { animated in
-                interaction.requestLayout(animated)
-            }))
+        if swipeGram.showsRegistrationDateInProfile {
+            let registrationDate: String? = {
+                if let cachedData = data.cachedData as? CachedUserData, let value = cachedData.peerStatusSettings?.registrationDate, !value.isEmpty {
+                    return value
+                }
+                return SwipeGramSettings.estimatedRegistrationDate(userId: user.id.id._internalGetInt64Value())
+            }()
+            if let registrationDate {
+                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemRegistrationDate, label: "注册日期", text: registrationDate, textColor: .primary, action: nil, longTapAction: { _ in
+                    copyValue(registrationDate, "注册日期已复制")
+                }, requestLayout: { animated in
+                    interaction.requestLayout(animated)
+                }))
+            }
         }
 
         if let cachedData = data.cachedData as? CachedUserData {

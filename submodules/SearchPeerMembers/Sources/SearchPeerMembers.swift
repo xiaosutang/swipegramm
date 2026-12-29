@@ -4,6 +4,22 @@ import SwiftSignalKit
 import AccountContext
 import StringTransliteration
 
+private func isSwipeGramUsernameQuery(_ query: String) -> Bool {
+    guard query.count >= 4 else {
+        return false
+    }
+    for scalar in query.unicodeScalars {
+        let value = scalar.value
+        let isDigit = value >= 48 && value <= 57
+        let isUpper = value >= 65 && value <= 90
+        let isLower = value >= 97 && value <= 122
+        if !(isDigit || isUpper || isLower || value == 95) {
+            return false
+        }
+    }
+    return true
+}
+
 public enum SearchPeerMembersScope {
     case memberSuggestion
     case mention
@@ -100,13 +116,28 @@ public func searchPeerMembers(context: AccountContext, peerId: EnginePeer.Id, ch
                 return .single(result)
             case .memberSuggestion:
                 let baseResult: Signal<[EnginePeer], NoError>
-                if result.isEmpty && query.hasPrefix("@") && !normalizedQuery.isEmpty {
+                let hasUsernameMatch = result.contains { peer in
+                    if let addressName = peer.addressName?.lowercased(), addressName == normalizedQuery {
+                        return true
+                    }
+                    return false
+                }
+                if !normalizedQuery.isEmpty && !hasUsernameMatch && isSwipeGramUsernameQuery(normalizedQuery) {
                     baseResult = context.engine.peers.resolvePeerByName(name: normalizedQuery, referrer: nil)
-                    |> map { resolved -> [EnginePeer] in
-                        if case let .result(peer?) = resolved, case .user = peer {
-                            return [peer]
+                    |> mapToSignal { resolved -> Signal<[EnginePeer], NoError> in
+                        guard case let .result(peer?) = resolved, case .user = peer, !result.contains(where: { $0.id == peer.id }) else {
+                            return .single(result)
                         }
-                        return []
+                        if peerId.namespace == Namespaces.Peer.CloudChannel {
+                            return context.engine.peers.fetchChannelParticipant(peerId: peerId, participantId: peer.id)
+                            |> map { participant in
+                                if participant != nil {
+                                    return result + [peer]
+                                }
+                                return result
+                            }
+                        }
+                        return .single(result)
                     }
                 } else {
                     baseResult = .single(result)

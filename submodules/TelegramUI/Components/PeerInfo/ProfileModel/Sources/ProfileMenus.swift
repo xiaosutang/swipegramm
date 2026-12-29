@@ -91,6 +91,7 @@ public enum ProfileMenuItemKind: Equatable {
     case copyPhone
     case copyUsername
     case copyBirthday
+    case copyUserID
     case copyBio
     case translateBio
     case copyNote

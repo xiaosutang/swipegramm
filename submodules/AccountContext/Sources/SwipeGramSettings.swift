@@ -1,4 +1,5 @@
 import Foundation
+import TelegramCore
 
 public enum SwipeGramGalleryPagingMode: Int, CaseIterable {
     case off = 0
@@ -55,6 +56,8 @@ public enum SwipeGramHiddenSettingsItem: String, CaseIterable {
 public final class SwipeGramSettings {
     public static let didChangeNotification = Notification.Name("SwipeGramSettings.didChangeNotification")
 
+    public let accountId: Int64
+
     private static let galleryPagingModeKey = "SwipeGram.galleryPagingMode"
     private static let tripleTapForwardKey = "SwipeGram.tripleTapForward"
     private static let hidesVoiceButtonKey = "SwipeGram.hideVoiceButton"
@@ -62,80 +65,187 @@ public final class SwipeGramSettings {
     private static let showsUserIDInProfileKey = "SwipeGram.showsUserIDInProfile"
     private static let showsUserDCInProfileKey = "SwipeGram.showsUserDCInProfile"
     private static let showsRegistrationDateInProfileKey = "SwipeGram.showsRegistrationDateInProfile"
+    private static let hidesPhoneNumberInSettingsKey = "SwipeGram.hidesPhoneNumberInSettings"
     private static let hiddenSettingsItemsKey = "SwipeGram.hiddenSettingsItems"
     private static let blockedUserIdsKey = "SwipeGram.blockedUserIds"
 
-    public static var hidesSponsoredMessages: Bool {
+    public init(accountId: Int64) {
+        self.accountId = accountId
+    }
+
+    public static func forAccount(_ accountId: Int64) -> SwipeGramSettings {
+        return SwipeGramSettings(accountId: accountId)
+    }
+
+    public static func forAccount(_ context: AccountContext) -> SwipeGramSettings {
+        return SwipeGramSettings(accountId: context.account.id.int64)
+    }
+
+    private func scopedKey(_ base: String) -> String {
+        return "\(base).account.\(self.accountId)"
+    }
+
+    private func boolValue(_ base: String) -> Bool {
+        let defaults = UserDefaults.standard
+        let key = self.scopedKey(base)
+        if defaults.object(forKey: key) != nil {
+            return defaults.bool(forKey: key)
+        }
+        return defaults.bool(forKey: base)
+    }
+
+    private func setBool(_ value: Bool, _ base: String) {
+        UserDefaults.standard.set(value, forKey: self.scopedKey(base))
+        NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+    }
+
+    private static var sharedDefaults: UserDefaults? {
+        var bundleId = Bundle.main.bundleIdentifier ?? ""
+        let suffixes = [".NotificationService", ".NotificationContent", ".Share", ".SiriIntents", ".WidgetKitWidget", ".BroadcastUpload", ".WatchApp"]
+        for suffix in suffixes where bundleId.hasSuffix(suffix) {
+            bundleId = String(bundleId.dropLast(suffix.count))
+        }
+        if bundleId.isEmpty {
+            return nil
+        }
+        return UserDefaults(suiteName: "group.\(bundleId)")
+    }
+
+    public static func estimatedRegistrationDate(userId: Int64) -> String? {
+        guard userId > 0 else {
+            return nil
+        }
+        let year: Int
+        switch userId {
+        case ..<10_000_000:
+            year = 2013
+        case ..<40_000_000:
+            year = 2014
+        case ..<90_000_000:
+            year = 2015
+        case ..<150_000_000:
+            year = 2016
+        case ..<250_000_000:
+            year = 2017
+        case ..<400_000_000:
+            year = 2018
+        case ..<700_000_000:
+            year = 2019
+        case ..<1_200_000_000:
+            year = 2020
+        case ..<2_000_000_000:
+            year = 2021
+        case ..<4_000_000_000:
+            year = 2022
+        case ..<6_000_000_000:
+            year = 2023
+        case ..<7_500_000_000:
+            year = 2024
+        case ..<9_000_000_000:
+            year = 2025
+        default:
+            year = 2026
+        }
+        return "约 \(year) 年（按 TGID 估算）"
+    }
+
+    public var hidesSponsoredMessages: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.hidesSponsoredMessagesKey)
+            return self.boolValue(SwipeGramSettings.hidesSponsoredMessagesKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.hidesSponsoredMessagesKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.hidesSponsoredMessagesKey)
         }
     }
 
-    public static var showsUserIDInProfile: Bool {
+    public var showsUserIDInProfile: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.showsUserIDInProfileKey)
+            return self.boolValue(SwipeGramSettings.showsUserIDInProfileKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.showsUserIDInProfileKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.showsUserIDInProfileKey)
         }
     }
 
-    public static var showsUserDCInProfile: Bool {
+    public var showsUserDCInProfile: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.showsUserDCInProfileKey)
+            return self.boolValue(SwipeGramSettings.showsUserDCInProfileKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.showsUserDCInProfileKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.showsUserDCInProfileKey)
         }
     }
 
-    public static var showsRegistrationDateInProfile: Bool {
+    public var showsRegistrationDateInProfile: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.showsRegistrationDateInProfileKey)
+            return self.boolValue(SwipeGramSettings.showsRegistrationDateInProfileKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.showsRegistrationDateInProfileKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.showsRegistrationDateInProfileKey)
         }
     }
 
-    public static var hiddenSettingsItems: Set<SwipeGramHiddenSettingsItem> {
+    public var hidesPhoneNumberInSettings: Bool {
         get {
-            let rawValues = UserDefaults.standard.stringArray(forKey: SwipeGramSettings.hiddenSettingsItemsKey) ?? []
+            return self.boolValue(SwipeGramSettings.hidesPhoneNumberInSettingsKey)
+        }
+        set {
+            self.setBool(newValue, SwipeGramSettings.hidesPhoneNumberInSettingsKey)
+        }
+    }
+
+    public var hiddenSettingsItems: Set<SwipeGramHiddenSettingsItem> {
+        get {
+            let defaults = UserDefaults.standard
+            let key = self.scopedKey(SwipeGramSettings.hiddenSettingsItemsKey)
+            let rawValues: [String]
+            if let scoped = defaults.stringArray(forKey: key) {
+                rawValues = scoped
+            } else {
+                rawValues = defaults.stringArray(forKey: SwipeGramSettings.hiddenSettingsItemsKey) ?? []
+            }
             return Set(rawValues.compactMap { SwipeGramHiddenSettingsItem(rawValue: $0) })
         }
         set {
-            UserDefaults.standard.set(newValue.map { $0.rawValue }, forKey: SwipeGramSettings.hiddenSettingsItemsKey)
+            UserDefaults.standard.set(newValue.map { $0.rawValue }, forKey: self.scopedKey(SwipeGramSettings.hiddenSettingsItemsKey))
             NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
         }
     }
 
-    public static func isSettingsItemHidden(_ item: SwipeGramHiddenSettingsItem) -> Bool {
+    public func isSettingsItemHidden(_ item: SwipeGramHiddenSettingsItem) -> Bool {
         return self.hiddenSettingsItems.contains(item)
     }
 
-    public static var blockedUserIds: [Int64] {
+    public var blockedUserIds: [Int64] {
         get {
-            let values = UserDefaults.standard.array(forKey: SwipeGramSettings.blockedUserIdsKey) as? [NSNumber] ?? []
+            let defaults = UserDefaults.standard
+            let key = self.scopedKey(SwipeGramSettings.blockedUserIdsKey)
+            let values: [NSNumber]
+            if let scoped = defaults.array(forKey: key) as? [NSNumber] {
+                values = scoped
+            } else {
+                values = defaults.array(forKey: SwipeGramSettings.blockedUserIdsKey) as? [NSNumber] ?? []
+                if !values.isEmpty {
+                    defaults.set(values, forKey: key)
+                    SwipeGramSettings.sharedDefaults?.set(values, forKey: key)
+                }
+            }
             return values.map { $0.int64Value }
         }
         set {
-            UserDefaults.standard.set(newValue.map { NSNumber(value: $0) }, forKey: SwipeGramSettings.blockedUserIdsKey)
+            let numbers = newValue.map { NSNumber(value: $0) }
+            let key = self.scopedKey(SwipeGramSettings.blockedUserIdsKey)
+            UserDefaults.standard.set(numbers, forKey: key)
+            SwipeGramSettings.sharedDefaults?.set(numbers, forKey: key)
             NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
         }
     }
 
-    public static func isUserBlocked(_ userId: Int64) -> Bool {
+    public func isUserBlocked(_ userId: Int64) -> Bool {
         return self.blockedUserIds.contains(userId)
     }
 
-    public static func setUserBlocked(_ userId: Int64, blocked: Bool) {
+    public func setUserBlocked(_ userId: Int64, blocked: Bool) {
         var ids = self.blockedUserIds
         if blocked {
             if !ids.contains(userId) {
@@ -147,36 +257,39 @@ public final class SwipeGramSettings {
         self.blockedUserIds = ids
     }
 
-    public static var galleryPagingMode: SwipeGramGalleryPagingMode {
+    public var galleryPagingMode: SwipeGramGalleryPagingMode {
         get {
-            if let raw = UserDefaults.standard.object(forKey: SwipeGramSettings.galleryPagingModeKey) as? NSNumber, let value = SwipeGramGalleryPagingMode(rawValue: raw.intValue) {
+            let defaults = UserDefaults.standard
+            let key = self.scopedKey(SwipeGramSettings.galleryPagingModeKey)
+            if let raw = defaults.object(forKey: key) as? NSNumber, let value = SwipeGramGalleryPagingMode(rawValue: raw.intValue) {
+                return value
+            }
+            if let raw = defaults.object(forKey: SwipeGramSettings.galleryPagingModeKey) as? NSNumber, let value = SwipeGramGalleryPagingMode(rawValue: raw.intValue) {
                 return value
             }
             return .off
         }
         set {
-            UserDefaults.standard.set(NSNumber(value: newValue.rawValue), forKey: SwipeGramSettings.galleryPagingModeKey)
+            UserDefaults.standard.set(NSNumber(value: newValue.rawValue), forKey: self.scopedKey(SwipeGramSettings.galleryPagingModeKey))
             NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
         }
     }
 
-    public static var isTripleTapForwardEnabled: Bool {
+    public var isTripleTapForwardEnabled: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.tripleTapForwardKey)
+            return self.boolValue(SwipeGramSettings.tripleTapForwardKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.tripleTapForwardKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.tripleTapForwardKey)
         }
     }
 
-    public static var hidesVoiceButton: Bool {
+    public var hidesVoiceButton: Bool {
         get {
-            return UserDefaults.standard.bool(forKey: SwipeGramSettings.hidesVoiceButtonKey)
+            return self.boolValue(SwipeGramSettings.hidesVoiceButtonKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: SwipeGramSettings.hidesVoiceButtonKey)
-            NotificationCenter.default.post(name: SwipeGramSettings.didChangeNotification, object: nil)
+            self.setBool(newValue, SwipeGramSettings.hidesVoiceButtonKey)
         }
     }
 }

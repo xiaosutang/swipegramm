@@ -206,7 +206,7 @@ private func mergedState(transaction: Transaction, seedConfiguration: SeedConfig
     }
 }
 
-private func mergedResult(_ state: SearchMessagesState) -> SearchMessagesResult {
+private func mergedResult(_ state: SearchMessagesState, accountId: Int64) -> SearchMessagesResult {
     var messages: [Message] = state.main.messages
     if let additional = state.additional {
         if state.main.completed {
@@ -216,7 +216,7 @@ private func mergedResult(_ state: SearchMessagesState) -> SearchMessagesResult 
             messages.append(contentsOf: additional.messages.filter({ $0.index > earliestIndex }))
         }
     }
-    let blockedUserIds = swipeGramBlockedUserIds()
+    let blockedUserIds = swipeGramBlockedUserIds(accountId: accountId)
     if !blockedUserIds.isEmpty {
         messages = messages.filter { message in
             guard let author = message.author else {
@@ -352,7 +352,7 @@ func _internal_searchMessages(account: Account, location: SearchMessagesLocation
                     if let readState = transaction.getCombinedPeerReadState(peerId) {
                         readStates[peerId] = readState
                     }
-                    let blockedUserIds = swipeGramBlockedUserIds()
+                    let blockedUserIds = swipeGramBlockedUserIds(accountId: account.id.int64)
                     let result = transaction.searchMessages(peerId: peerId, query: query, tags: tags).filter { message in
                         guard let author = message.author else {
                             return true
@@ -659,7 +659,7 @@ func _internal_searchMessages(account: Account, location: SearchMessagesLocation
             }
             
             let updatedState = SearchMessagesState(main: mergedState(transaction: transaction, seedConfiguration: account.postbox.seedConfiguration, accountPeerId: account.peerId, state: state?.main, result: result) ?? SearchMessagesPeerState(messages: [], readStates: [:], threadInfo: [:], totalCount: 0, completed: true, nextRate: nil), additional: additional)
-            return (mergedResult(updatedState), updatedState)
+            return (mergedResult(updatedState, accountId: account.id.int64), updatedState)
         }
     }
 }
@@ -691,7 +691,7 @@ func _internal_searchHashtagPosts(account: Account, hashtag: String, state: Sear
     |> mapToSignal { result, additionalResult -> Signal<(SearchMessagesResult, SearchMessagesState), NoError> in
         return account.postbox.transaction { transaction -> (SearchMessagesResult, SearchMessagesState) in
             let updatedState = SearchMessagesState(main: mergedState(transaction: transaction, seedConfiguration: account.postbox.seedConfiguration, accountPeerId: account.peerId, state: state?.main, result: result) ?? SearchMessagesPeerState(messages: [], readStates: [:], threadInfo: [:], totalCount: 0, completed: true, nextRate: nil), additional: nil)
-            return (mergedResult(updatedState), updatedState)
+            return (mergedResult(updatedState, accountId: account.id.int64), updatedState)
         }
     }
 }

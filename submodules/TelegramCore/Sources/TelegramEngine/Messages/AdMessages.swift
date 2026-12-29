@@ -145,7 +145,7 @@ private class AdMessagesHistoryContextImpl {
 
         self.stateValue = State(interPostInterval: nil, messages: [])
 
-        if swipeGramHidesSponsoredMessages() {
+        if swipeGramHidesSponsoredMessages(accountId: self.account.id.int64) {
             self.state.set(.single(State(interPostInterval: nil, messages: [])))
             return
         }
@@ -181,7 +181,7 @@ private class AdMessagesHistoryContextImpl {
         }
         self.isActivated = true
 
-        if swipeGramHidesSponsoredMessages() {
+        if swipeGramHidesSponsoredMessages(accountId: self.account.id.int64) {
             self.stateValue = State(interPostInterval: nil, messages: [])
             return
         }

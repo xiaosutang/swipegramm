@@ -102,6 +102,7 @@ public enum ProfileAction: Equatable {
     case copyUsername
     case showQrCode
     case copyBirthday
+    case copyUserID
     case copyBio
     case translateBio
     case copyNote

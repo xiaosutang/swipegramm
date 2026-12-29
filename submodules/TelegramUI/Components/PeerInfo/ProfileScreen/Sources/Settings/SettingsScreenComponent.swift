@@ -170,7 +170,7 @@ final class SettingsScreenComponent: Component {
                 return ""
             }
             var parts: [String] = []
-            if let phone = user.phone, !phone.isEmpty {
+            if let phone = user.phone, !phone.isEmpty, !SwipeGramSettings.forAccount(context.account.id.int64).hidesPhoneNumberInSettings {
                 parts.append(formatPhoneNumber(context: context, number: phone))
             }
             if let username = user.addressName, !username.isEmpty {

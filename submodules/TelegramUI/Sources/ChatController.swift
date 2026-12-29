@@ -10055,7 +10055,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     |> take(1)
                     |> deliverOnMainQueue).startStrict(next: { [weak self] peer in
                         if let strongSelf = self, peer.restrictionText(platform: "ios", contentSettings: strongSelf.context.currentContentSettings.with { $0 }) == nil {
-                            strongSelf.context.sharedContext.pushPeerInfoController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, peer: peer, source: strongSelf, push: { [weak strongSelf] infoController in
+                            strongSelf.context.sharedContext.pushPeerInfoController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, peer: peer, mode: peer.id == strongSelf.context.account.peerId ? .chatSideList : .generic, source: strongSelf, push: { [weak strongSelf] infoController in
                                 strongSelf?.effectiveNavigationController?.pushViewController(infoController)
                             })
                         }

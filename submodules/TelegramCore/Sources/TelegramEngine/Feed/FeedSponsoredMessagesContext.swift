@@ -76,6 +76,7 @@ final class FeedSponsoredMessagesContextImpl {
     private let now: () -> Int32
     private let storeCache: (CachedFeedSponsoredMessages?) -> Void
     private let request: () -> Signal<FeedSponsoredMessagesAnswer?, NoError>
+    private let hidesSponsoredMessages: () -> Bool
     /// News loaded before it is shown: nothing is published or requested until `releaseRequests()`.
     private let hold: FeedRequestHold
 
@@ -97,10 +98,11 @@ final class FeedSponsoredMessagesContextImpl {
         return self.statePromise.get()
     }
 
-    init(queue: Queue, requestsHeld: Bool, now: @escaping () -> Int32, loadCache: @escaping () -> Signal<CachedFeedSponsoredMessages?, NoError>, storeCache: @escaping (CachedFeedSponsoredMessages?) -> Void, request: @escaping () -> Signal<FeedSponsoredMessagesAnswer?, NoError>) {
+    init(queue: Queue, requestsHeld: Bool, now: @escaping () -> Int32, loadCache: @escaping () -> Signal<CachedFeedSponsoredMessages?, NoError>, storeCache: @escaping (CachedFeedSponsoredMessages?) -> Void, request: @escaping () -> Signal<FeedSponsoredMessagesAnswer?, NoError>, hidesSponsoredMessages: @escaping () -> Bool = { false }) {
         self.now = now
         self.storeCache = storeCache
         self.request = request
+        self.hidesSponsoredMessages = hidesSponsoredMessages
         self.hold = FeedRequestHold(isHeld: requestsHeld)
         self.cacheDisposable.set(loadCache().start(next: { [weak self] cache in
             guard let self else {
@@ -157,7 +159,7 @@ final class FeedSponsoredMessagesContextImpl {
 
     /// Before any answer of its own, once released and loaded: a cache under `cacheLifetime` old.
     private func publishCacheIfFresh() {
-        guard !swipeGramHidesSponsoredMessages() else {
+        guard !self.hidesSponsoredMessages() else {
             return
         }
         guard !self.hold.isHeld, self.isCacheLoaded, !self.hasPublished, let cache = self.cache, self.now() - cache.timestamp < FeedSponsoredMessagesContextImpl.cacheLifetime else {
@@ -170,7 +172,7 @@ final class FeedSponsoredMessagesContextImpl {
         guard !self.isRequesting else {
             return
         }
-        if swipeGramHidesSponsoredMessages() {
+        if self.hidesSponsoredMessages() {
             self.apply(firstAfterPosts: nil, postsBetween: nil, entries: [])
             return
         }
@@ -198,7 +200,7 @@ final class FeedSponsoredMessagesContextImpl {
         self.generation += 1
         self.firstAfterPosts = firstAfterPosts
         self.postsBetween = postsBetween
-        let visibleEntries = swipeGramHidesSponsoredMessages() ? [] : entries
+        let visibleEntries = self.hidesSponsoredMessages() ? [] : entries
         self.entries = visibleEntries.filter { !self.removedIds.contains($0.opaqueId) }
         self.pushState()
     }
@@ -272,6 +274,9 @@ public final class FeedSponsoredMessagesContext {
                 request: {
                     return fetchFeedSponsoredMessages(account: account, feed: feed)
                     |> deliverOn(queue)
+                },
+                hidesSponsoredMessages: {
+                    return swipeGramHidesSponsoredMessages(accountId: account.id.int64)
                 }
             )
         })

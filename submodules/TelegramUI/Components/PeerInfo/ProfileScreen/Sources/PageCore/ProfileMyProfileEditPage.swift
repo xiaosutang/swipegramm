@@ -34,7 +34,9 @@ enum ProfileMyProfileEditPage {
             }
         }
         var phone = ""
-        if case let .user(user) = data?.peer, let number = user.phone {
+        if SwipeGramSettings.forAccount(context.account.id.int64).hidesPhoneNumberInSettings {
+            phone = "已隐藏"
+        } else if case let .user(user) = data?.peer, let number = user.phone {
             phone = formatPhoneNumber(context: context, number: number)
         }
         var username = ""

@@ -1369,10 +1369,11 @@ public final class ChannelMembersSearchContainerNode: SearchDisplayControllerCon
     }
     
     override public func searchTextUpdated(text: String) {
-        if text.isEmpty {
+        let normalizedText = text.hasPrefix("@") ? String(text.dropFirst()) : text
+        if normalizedText.isEmpty {
             self.searchQuery.set(.single(nil))
         } else {
-            self.searchQuery.set(.single(text))
+            self.searchQuery.set(.single(normalizedText))
         }
     }
     

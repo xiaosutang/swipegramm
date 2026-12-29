@@ -4,10 +4,14 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import AccountContext
+import TelegramCore
 import TelegramPresentationData
 
 final class SwipeGramHiddenSettingsController: ViewController, UITableViewDataSource, UITableViewDelegate {
     private let context: AccountContext
+    private var swipeGram: SwipeGramSettings {
+        return SwipeGramSettings.forAccount(self.context.account.id.int64)
+    }
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
 
@@ -141,7 +145,7 @@ final class SwipeGramHiddenSettingsController: ViewController, UITableViewDataSo
         let toggle = UISwitch()
         toggle.onTintColor = theme.list.itemAccentColor
         toggle.tag = indexPath.row
-        toggle.isOn = SwipeGramSettings.isSettingsItemHidden(item)
+        toggle.isOn = self.swipeGram.isSettingsItemHidden(item)
         toggle.addTarget(self, action: #selector(self.switchChanged(_:)), for: .valueChanged)
         cell.accessoryView = toggle
         return cell
@@ -153,19 +157,22 @@ final class SwipeGramHiddenSettingsController: ViewController, UITableViewDataSo
             return
         }
         let item = items[sender.tag]
-        var hidden = SwipeGramSettings.hiddenSettingsItems
+        var hidden = self.swipeGram.hiddenSettingsItems
         if sender.isOn {
             hidden.insert(item)
         } else {
             hidden.remove(item)
         }
-        SwipeGramSettings.hiddenSettingsItems = hidden
+        self.swipeGram.hiddenSettingsItems = hidden
         HapticFeedback().tap()
     }
 }
 
 final class SwipeGramBlockedUsersController: ViewController, UITableViewDataSource, UITableViewDelegate {
     private let context: AccountContext
+    private var swipeGram: SwipeGramSettings {
+        return SwipeGramSettings.forAccount(self.context.account.id.int64)
+    }
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
 
@@ -176,7 +183,7 @@ final class SwipeGramBlockedUsersController: ViewController, UITableViewDataSour
     init(context: AccountContext) {
         self.context = context
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        self.blockedIds = SwipeGramSettings.blockedUserIds
+        self.blockedIds = SwipeGramSettings(accountId: context.account.id.int64).blockedUserIds
 
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationTheme: self.presentationData.theme, presentationStrings: self.presentationData.strings))
 
@@ -222,7 +229,7 @@ final class SwipeGramBlockedUsersController: ViewController, UITableViewDataSour
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        self.blockedIds = SwipeGramSettings.blockedUserIds
+        self.blockedIds = self.swipeGram.blockedUserIds
         self.tableView.reloadData()
     }
 
@@ -341,8 +348,8 @@ final class SwipeGramBlockedUsersController: ViewController, UITableViewDataSour
                 completion(false)
                 return
             }
-            SwipeGramSettings.setUserBlocked(id, blocked: false)
-            self.blockedIds = SwipeGramSettings.blockedUserIds
+            self.swipeGram.setUserBlocked(id, blocked: false)
+            self.blockedIds = self.swipeGram.blockedUserIds
             self.tableView.reloadData()
             completion(true)
         })
@@ -362,8 +369,8 @@ final class SwipeGramBlockedUsersController: ViewController, UITableViewDataSour
                 self?.showAlert(title: "TGID 无效", message: "请输入纯数字的 Telegram 用户 ID。")
                 return
             }
-            SwipeGramSettings.setUserBlocked(id, blocked: true)
-            self.blockedIds = SwipeGramSettings.blockedUserIds
+            self.swipeGram.setUserBlocked(id, blocked: true)
+            self.blockedIds = self.swipeGram.blockedUserIds
             self.tableView.reloadData()
         }))
         self.context.sharedContext.applicationBindings.presentNativeController(alert)

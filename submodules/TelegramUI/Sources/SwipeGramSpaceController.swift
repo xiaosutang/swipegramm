@@ -37,7 +37,8 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     private let context: AccountContext
     private var sourceStore: SwipeVideoSourceStore
     private var likedStore: SwipeLikedVideoStore
-    private let tabSettings = SwipeGramTabSettings()
+    private let swipeGram: SwipeGramSettings
+    private let tabSettings: SwipeGramTabSettings
 
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
@@ -51,7 +52,9 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
 
     init(context: AccountContext) {
         self.context = context
-        self.sourceStore = SwipeVideoSourceStore()
+        self.swipeGram = SwipeGramSettings(accountId: context.account.id.int64)
+        self.tabSettings = SwipeGramTabSettings(accountId: context.account.id.int64)
+        self.sourceStore = SwipeVideoSourceStore(accountId: context.account.id.int64)
         self.likedStore = SwipeLikedVideoStore(context: context)
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
 
@@ -120,7 +123,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        self.sourceStore = SwipeVideoSourceStore()
+        self.sourceStore = SwipeVideoSourceStore(accountId: self.context.account.id.int64)
         self.likedStore = SwipeLikedVideoStore(context: self.context)
         self.tableView.reloadData()
     }
@@ -173,7 +176,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 4:
             return 3
         case 5:
-            return 6
+            return 7
         default:
             return 2
         }
@@ -211,9 +214,9 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 4:
             return "“聊天”和“设置”始终显示。关闭其他标签后，底栏只保留这两项。"
         case 5:
-            return "隐藏赞助广告只在本机过滤 bot 顶部广告、频道动态广告和动态页广告；资料显示只影响本机资料页，注册日期仅在 Telegram 提供时显示；本地屏蔽列表支持输入 TGID，聊天记录、搜索和评论中的发言会隐藏。"
+            return "隐藏赞助广告只在本机过滤 bot 顶部广告、频道动态广告和动态页广告；资料显示只影响本机资料页，注册日期优先使用 Telegram 返回的月份，没有时按 TGID 估算并标注“约”；隐藏设置页手机号会把设置页头部、复制菜单和编辑页的手机号替换为隐藏。本地屏蔽列表支持输入 TGID，聊天记录、搜索、评论、聊天列表预览、未读计数和通知中的发言会隐藏。"
         default:
-            return "导出的 JSON 包含点赞、收藏、已看记录、来源、SwipeGram 设置、资料显示选项、隐藏设置项、本地屏蔽列表等；字体文件不包含在备份中，需在新设备重新导入。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
+            return "导出的 JSON 包含当前账号的点赞、收藏、已看记录、来源、SwipeGram 设置、资料显示选项、隐藏设置项、本地屏蔽列表等；SwipeGram 设置和屏蔽列表按账号独立保存，备份按当前账号导出；字体文件不包含在备份中，需在新设备重新导入。导入时合并：点赞和收藏按消息去重，来源取并集，设置覆盖。"
         }
     }
 
@@ -341,12 +344,12 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         if indexPath.section == 2 {
             if indexPath.row == 0 {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "三击消息转发", iconName: "hand.tap", isOn: SwipeGramSettings.isTripleTapForwardEnabled, tag: 10, theme: theme)
+                self.configureSwitchCell(cell, title: "三击消息转发", iconName: "hand.tap", isOn: self.swipeGram.isTripleTapForwardEnabled, tag: 10, theme: theme)
                 return cell
             }
             if indexPath.row == 1 {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "隐藏语音按钮", iconName: "mic.slash.fill", isOn: SwipeGramSettings.hidesVoiceButton, tag: 11, theme: theme)
+                self.configureSwitchCell(cell, title: "隐藏语音按钮", iconName: "mic.slash.fill", isOn: self.swipeGram.hidesVoiceButton, tag: 11, theme: theme)
                 return cell
             }
             let cell: UITableViewCell
@@ -357,7 +360,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             }
             self.configureFeatureCell(cell, theme: theme)
             cell.textLabel?.text = "画廊上下滑"
-            cell.detailTextLabel?.text = SwipeGramSettings.galleryPagingMode.title
+            cell.detailTextLabel?.text = self.swipeGram.galleryPagingMode.title
             cell.imageView?.image = self.iconImage("arrow.up.arrow.down", color: theme.list.itemAccentColor)
             cell.imageView?.tintColor = theme.list.itemAccentColor
             return cell
@@ -429,19 +432,23 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             switch indexPath.row {
             case 0:
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "隐藏赞助广告", iconName: "nosign", isOn: SwipeGramSettings.hidesSponsoredMessages, tag: 20, theme: theme)
+                self.configureSwitchCell(cell, title: "隐藏赞助广告", iconName: "nosign", isOn: self.swipeGram.hidesSponsoredMessages, tag: 20, theme: theme)
                 return cell
             case 1:
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "资料页显示 TGID", iconName: "number", isOn: SwipeGramSettings.showsUserIDInProfile, tag: 21, theme: theme)
+                self.configureSwitchCell(cell, title: "资料页显示 TGID", iconName: "number", isOn: self.swipeGram.showsUserIDInProfile, tag: 21, theme: theme)
                 return cell
             case 2:
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "资料页显示 DC", iconName: "server.rack", isOn: SwipeGramSettings.showsUserDCInProfile, tag: 22, theme: theme)
+                self.configureSwitchCell(cell, title: "资料页显示 DC", iconName: "server.rack", isOn: self.swipeGram.showsUserDCInProfile, tag: 22, theme: theme)
                 return cell
             case 3:
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
-                self.configureSwitchCell(cell, title: "资料页显示注册日期", iconName: "calendar", isOn: SwipeGramSettings.showsRegistrationDateInProfile, tag: 23, theme: theme)
+                self.configureSwitchCell(cell, title: "资料页显示注册日期", iconName: "calendar", isOn: self.swipeGram.showsRegistrationDateInProfile, tag: 23, theme: theme)
+                return cell
+            case 4:
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "隐藏设置页手机号", iconName: "phone.down.fill", isOn: self.swipeGram.hidesPhoneNumberInSettings, tag: 24, theme: theme)
                 return cell
             default:
                 let cell: UITableViewCell
@@ -451,14 +458,14 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
                     cell = UITableViewCell(style: .subtitle, reuseIdentifier: "featureCell")
                 }
                 self.configureFeatureCell(cell, theme: theme)
-                if indexPath.row == 4 {
+                if indexPath.row == 5 {
                     cell.textLabel?.text = "隐藏设置页项目"
-                    let count = SwipeGramSettings.hiddenSettingsItems.count
+                    let count = self.swipeGram.hiddenSettingsItems.count
                     cell.detailTextLabel?.text = count == 0 ? "未隐藏任何项目" : "已隐藏 \(count) 项"
                     cell.imageView?.image = self.iconImage("eye.slash", color: theme.list.itemAccentColor)
                 } else {
                     cell.textLabel?.text = "本地屏蔽用户"
-                    let count = SwipeGramSettings.blockedUserIds.count
+                    let count = self.swipeGram.blockedUserIds.count
                     cell.detailTextLabel?.text = count == 0 ? "未屏蔽任何 TGID" : "已屏蔽 \(count) 个 TGID"
                     cell.imageView?.image = self.iconImage("person.crop.circle.badge.xmark", color: theme.list.itemAccentColor)
                 }
@@ -523,9 +530,9 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             return
         }
         if indexPath.section == 5 {
-            if indexPath.row == 4 {
+            if indexPath.row == 5 {
                 self.pushScreen(SwipeGramHiddenSettingsController(context: self.context))
-            } else if indexPath.row == 5 {
+            } else if indexPath.row == 6 {
                 self.pushScreen(SwipeGramBlockedUsersController(context: self.context))
             }
             return
@@ -596,7 +603,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         let alert = UIAlertController(title: "画廊上下滑", message: nil, preferredStyle: .actionSheet)
         for mode in SwipeGramGalleryPagingMode.allCases {
             alert.addAction(UIAlertAction(title: mode.title, style: .default, handler: { [weak self] _ in
-                SwipeGramSettings.galleryPagingMode = mode
+                self?.swipeGram.galleryPagingMode = mode
                 self?.tableView.reloadData()
             }))
         }
@@ -620,17 +627,19 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 2:
             self.tabSettings.showContactsTab = sender.isOn
         case 10:
-            SwipeGramSettings.isTripleTapForwardEnabled = sender.isOn
+            self.swipeGram.isTripleTapForwardEnabled = sender.isOn
         case 11:
-            SwipeGramSettings.hidesVoiceButton = sender.isOn
+            self.swipeGram.hidesVoiceButton = sender.isOn
         case 20:
-            SwipeGramSettings.hidesSponsoredMessages = sender.isOn
+            self.swipeGram.hidesSponsoredMessages = sender.isOn
         case 21:
-            SwipeGramSettings.showsUserIDInProfile = sender.isOn
+            self.swipeGram.showsUserIDInProfile = sender.isOn
         case 22:
-            SwipeGramSettings.showsUserDCInProfile = sender.isOn
+            self.swipeGram.showsUserDCInProfile = sender.isOn
         case 23:
-            SwipeGramSettings.showsRegistrationDateInProfile = sender.isOn
+            self.swipeGram.showsRegistrationDateInProfile = sender.isOn
+        case 24:
+            self.swipeGram.hidesPhoneNumberInSettings = sender.isOn
         default:
             break
         }
@@ -722,7 +731,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             return
         }
         let result = SwipeGramBackup.merge(backup: backup, context: self.context)
-        self.sourceStore = SwipeVideoSourceStore()
+        self.sourceStore = SwipeVideoSourceStore(accountId: self.context.account.id.int64)
         self.likedStore = SwipeLikedVideoStore(context: self.context)
         self.tableView.reloadData()
         self.showAlert(title: "导入成功", message: "已合并 \(result.accountCount) 个账号的数据：\(result.mergedLikedCount) 条点赞、\(result.mergedFavoriteCount) 条收藏，以及来源、设置、资料显示、屏蔽列表与隐藏设置项。")

@@ -202,7 +202,7 @@ extension ProfileSnapshot {
                 autoDeleteSeconds: autoDeleteSeconds,
                 sharingDisabled: sharingDisabled,
                 canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId),
-                isLocallyBlocked: SwipeGramSettings.isUserBlocked(user.id.id._internalGetInt64Value())
+                isLocallyBlocked: SwipeGramSettings.forAccount(context.account.id.int64).isUserBlocked(user.id.id._internalGetInt64Value())
             ),
             rowContext: ProfileRowContext(
                 accountIsFromUS: accountIsFromUS,
@@ -211,10 +211,10 @@ extension ProfileSnapshot {
             )
         )
         self.hasCommunity = data.linkedCommunityData != nil
-        if SwipeGramSettings.showsUserIDInProfile {
+        if SwipeGramSettings.forAccount(context.account.id.int64).showsUserIDInProfile {
             self.userID = "\(user.id.id._internalGetInt64Value())"
         }
-        if SwipeGramSettings.showsUserDCInProfile {
+        if SwipeGramSettings.forAccount(context.account.id.int64).showsUserDCInProfile {
             let isSelf = user.id == context.account.peerId
             if isSelf {
                 self.datacenter = "\(Int32(context.account.network.datacenterId))"
@@ -222,8 +222,12 @@ extension ProfileSnapshot {
                 self.datacenter = "\(resource.datacenterId)（头像）"
             }
         }
-        if SwipeGramSettings.showsRegistrationDateInProfile, let registrationDate = cachedUserData?.peerStatusSettings?.registrationDate, !registrationDate.isEmpty {
-            self.registrationDate = registrationDate
+        if SwipeGramSettings.forAccount(context.account.id.int64).showsRegistrationDateInProfile {
+            if let registrationDate = cachedUserData?.peerStatusSettings?.registrationDate, !registrationDate.isEmpty {
+                self.registrationDate = registrationDate
+            } else {
+                self.registrationDate = SwipeGramSettings.estimatedRegistrationDate(userId: user.id.id._internalGetInt64Value())
+            }
         }
         self.firstName = user.firstName ?? ""
         self.lastName = user.lastName ?? ""

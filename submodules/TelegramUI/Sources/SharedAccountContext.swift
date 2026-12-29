@@ -5550,7 +5550,14 @@ private func profileEntryForPeer(context: AccountContext, peer: EnginePeer, mode
     guard profilePeerHasInfoScreen(peer), let kind = ProfileV2Kind(peer: peer, accountPeerId: context.account.peerId) else {
         return nil
     }
-    return profileEntry(profileV2Entry(mode: mode), for: kind)
+    let effectiveMode: PeerInfoControllerMode
+    switch mode {
+    case .generic, .chatSideList:
+        effectiveMode = peer.id == context.account.peerId ? .myProfile : .generic
+    default:
+        effectiveMode = mode
+    }
+    return profileEntry(profileV2Entry(mode: effectiveMode), for: kind)
 }
 
 /// `PeerInfoControllerMode` as the entry the v2 profile honours (`ProfileEntry`, tested in PeerInfoPaneNode).
@@ -5707,7 +5714,9 @@ private func peerInfoControllerImpl(context: AccountContext, updatedPresentation
         case let .calls(messages):
             callMessages = messages
         case .generic:
-            break
+            if peer.id == context.account.peerId {
+                isMyProfile = true
+            }
         case let .group(messageId):
             hintGroupInCommon = messageId.peerId
             sourceMessageId = messageId
@@ -5742,6 +5751,7 @@ private func peerInfoControllerImpl(context: AccountContext, updatedPresentation
             }
         case .chatSideList:
             hidesSavedMessagesChats = true
+            isMyProfile = true
         default:
             break
         }

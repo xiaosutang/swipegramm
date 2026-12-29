@@ -523,6 +523,29 @@ public final class Transaction {
         assert(!self.disposed)
         return self.postbox?.readStateTable.getCombinedState(id)
     }
+
+    public func swipeGramFilteredReadState(peerId: PeerId, state: CombinedPeerReadState, excludingAuthorIds: Set<Int64>) -> CombinedPeerReadState {
+        assert(!self.disposed)
+        guard !excludingAuthorIds.isEmpty, let postbox = self.postbox else {
+            return state
+        }
+        var states: [(MessageId.Namespace, PeerReadState)] = []
+        for (namespace, peerState) in state.states {
+            switch peerState {
+            case let .idBased(maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):
+                if count > 0 && maxIncomingReadId < maxKnownId && maxIncomingReadId < Int32.max {
+                    let excludedCount = postbox.messageHistoryTable.incomingMessageCountInIdRange(peerId: peerId, namespace: namespace, minId: maxIncomingReadId + 1, maxId: maxKnownId, excludingAuthorIds: excludingAuthorIds)
+                    let filteredCount = max(0, count - Int32(excludedCount))
+                    states.append((namespace, .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: filteredCount, markedUnread: markedUnread)))
+                } else {
+                    states.append((namespace, peerState))
+                }
+            case .indexBased:
+                states.append((namespace, peerState))
+            }
+        }
+        return CombinedPeerReadState(states: states)
+    }
     
     public func getPeerNotificationSettings(id: PeerId) -> PeerNotificationSettings? {
         assert(!self.disposed)

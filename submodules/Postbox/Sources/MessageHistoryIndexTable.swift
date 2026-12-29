@@ -255,6 +255,24 @@ final class MessageHistoryIndexTable: Table {
         return result
     }
 
+    func incomingMessageIndicesInRange(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id) -> [MessageIndex] {
+        guard minId <= maxId else {
+            return []
+        }
+        var result: [MessageIndex] = []
+        let lowerKey = self.key(MessageId(peerId: peerId, namespace: namespace, id: minId)).predecessor
+        let upperKey = self.key(MessageId(peerId: peerId, namespace: namespace, id: maxId)).successor
+        self.valueBox.range(self.table, start: lowerKey, end: upperKey, values: { key, value in
+            var flags: Int8 = 0
+            value.read(&flags, offset: 0, length: 1)
+            if (flags & HistoryEntryMessageFlagIncoming) != 0 {
+                result.append(readHistoryIndexEntry(peerId, namespace: namespace, key: key, value: value))
+            }
+            return true
+        }, limit: 0)
+        return result
+    }
+
     // Kept beside `indexForId(higherThan:)` and `earlierEntries(id:count:)` for the negative-id guard: those
     // can return a negative id (sorted after every positive one), these two never do.
 

@@ -31,16 +31,18 @@ struct SwipeGramBackupSettingsData: Codable {
     var showsUserIDInProfile: Bool?
     var showsUserDCInProfile: Bool?
     var showsRegistrationDateInProfile: Bool?
+    var hidesPhoneNumberInSettings: Bool?
     var hiddenSettingsItems: [String]?
     var blockedUserIds: [Int64]?
 }
 
 struct SwipeGramBackupFile: Codable {
-    static let currentVersion: Int = 3
+    static let currentVersion: Int = 4
 
     var version: Int
     var exportedAt: Double
     var settings: SwipeGramBackupSettingsData
+    var settingsByAccount: [String: SwipeGramBackupSettingsData]?
     var accounts: [String: SwipeGramBackupAccountData]
 }
 
@@ -82,27 +84,53 @@ enum SwipeGramBackup {
         return ids.sorted()
     }
 
-    static func makeBackup(context: AccountContext) -> SwipeGramBackupFile {
-        let currentAccountId = context.account.peerId.toInt64()
-        let sourceStore = SwipeVideoSourceStore()
-        let tabSettings = SwipeGramTabSettings()
-        let settings = SwipeGramBackupSettingsData(
+    private static func knownSettingsAccountIds(currentAccountId: Int64) -> [Int64] {
+        var ids = Set<Int64>([currentAccountId])
+        for key in UserDefaults.standard.dictionaryRepresentation().keys {
+            if key.hasPrefix("SwipeGram.") || key.hasPrefix("SwipeVideoFeed.sourcePeerIds.") {
+                if let range = key.range(of: ".account.") {
+                    let suffix = key[range.upperBound...]
+                    if let id = Int64(suffix) {
+                        ids.insert(id)
+                    }
+                }
+            }
+        }
+        return ids.sorted()
+    }
+
+    private static func settingsData(accountId: Int64) -> SwipeGramBackupSettingsData {
+        let swipeGram = SwipeGramSettings(accountId: accountId)
+        let tabSettings = SwipeGramTabSettings(accountId: accountId)
+        let sourceStore = SwipeVideoSourceStore(accountId: accountId)
+        return SwipeGramBackupSettingsData(
             sourcePeerIds: sourceStore.peerIds.map { $0.toInt64() },
             showCallsTab: tabSettings.showCallsTab,
             showNewsTab: tabSettings.showNewsTab,
             showContactsTab: tabSettings.showContactsTab,
-            galleryPagingMode: SwipeGramSettings.galleryPagingMode.rawValue,
-            tripleTapForward: SwipeGramSettings.isTripleTapForwardEnabled,
-            hidesVoiceButton: SwipeGramSettings.hidesVoiceButton,
+            galleryPagingMode: swipeGram.galleryPagingMode.rawValue,
+            tripleTapForward: swipeGram.isTripleTapForwardEnabled,
+            hidesVoiceButton: swipeGram.hidesVoiceButton,
             customFonts: nil,
             activeCustomFont: nil,
-            hidesSponsoredMessages: SwipeGramSettings.hidesSponsoredMessages,
-            showsUserIDInProfile: SwipeGramSettings.showsUserIDInProfile,
-            showsUserDCInProfile: SwipeGramSettings.showsUserDCInProfile,
-            showsRegistrationDateInProfile: SwipeGramSettings.showsRegistrationDateInProfile,
-            hiddenSettingsItems: SwipeGramSettings.hiddenSettingsItems.map { $0.rawValue },
-            blockedUserIds: SwipeGramSettings.blockedUserIds
+            hidesSponsoredMessages: swipeGram.hidesSponsoredMessages,
+            showsUserIDInProfile: swipeGram.showsUserIDInProfile,
+            showsUserDCInProfile: swipeGram.showsUserDCInProfile,
+            showsRegistrationDateInProfile: swipeGram.showsRegistrationDateInProfile,
+            hidesPhoneNumberInSettings: swipeGram.hidesPhoneNumberInSettings,
+            hiddenSettingsItems: swipeGram.hiddenSettingsItems.map { $0.rawValue },
+            blockedUserIds: swipeGram.blockedUserIds
         )
+    }
+
+    static func makeBackup(context: AccountContext) -> SwipeGramBackupFile {
+        let currentAccountId = context.account.peerId.toInt64()
+        let currentSettingsAccountId = context.account.id.int64
+        let settings = SwipeGramBackup.settingsData(accountId: currentSettingsAccountId)
+        var settingsByAccount: [String: SwipeGramBackupSettingsData] = [:]
+        for accountId in SwipeGramBackup.knownSettingsAccountIds(currentAccountId: currentSettingsAccountId) {
+            settingsByAccount["\(accountId)"] = SwipeGramBackup.settingsData(accountId: accountId)
+        }
         var accounts: [String: SwipeGramBackupAccountData] = [:]
         let defaults = UserDefaults.standard
         for accountId in SwipeGramBackup.knownAccountIds(currentAccountId: currentAccountId) {
@@ -119,6 +147,7 @@ enum SwipeGramBackup {
             version: SwipeGramBackupFile.currentVersion,
             exportedAt: Date().timeIntervalSince1970,
             settings: settings,
+            settingsByAccount: settingsByAccount,
             accounts: accounts
         )
     }
@@ -154,53 +183,70 @@ enum SwipeGramBackup {
         defaults.set(existing, forKey: key)
     }
 
-    static func merge(backup: SwipeGramBackupFile, context: AccountContext) -> SwipeGramBackupMergeResult {
-        var result = SwipeGramBackupMergeResult()
+    private static func apply(settings: SwipeGramBackupSettingsData, accountId: Int64) {
+        let swipeGram = SwipeGramSettings(accountId: accountId)
+        let sourceStore = SwipeVideoSourceStore(accountId: accountId)
+        sourceStore.add(settings.sourcePeerIds.map { PeerId($0) })
 
-        let sourceStore = SwipeVideoSourceStore()
-        sourceStore.add(backup.settings.sourcePeerIds.map { PeerId($0) })
-
-        let tabSettings = SwipeGramTabSettings()
-        if let value = backup.settings.showCallsTab {
+        let tabSettings = SwipeGramTabSettings(accountId: accountId)
+        if let value = settings.showCallsTab {
             tabSettings.showCallsTab = value
         }
-        if let value = backup.settings.showNewsTab {
+        if let value = settings.showNewsTab {
             tabSettings.showNewsTab = value
         }
-        if let value = backup.settings.showContactsTab {
+        if let value = settings.showContactsTab {
             tabSettings.showContactsTab = value
         }
-        if let rawMode = backup.settings.galleryPagingMode, let mode = SwipeGramGalleryPagingMode(rawValue: rawMode) {
-            SwipeGramSettings.galleryPagingMode = mode
+        if let rawMode = settings.galleryPagingMode, let mode = SwipeGramGalleryPagingMode(rawValue: rawMode) {
+            swipeGram.galleryPagingMode = mode
         }
-        if let value = backup.settings.tripleTapForward {
-            SwipeGramSettings.isTripleTapForwardEnabled = value
+        if let value = settings.tripleTapForward {
+            swipeGram.isTripleTapForwardEnabled = value
         }
-        if let value = backup.settings.hidesVoiceButton {
-            SwipeGramSettings.hidesVoiceButton = value
+        if let value = settings.hidesVoiceButton {
+            swipeGram.hidesVoiceButton = value
         }
-        if let value = backup.settings.hidesSponsoredMessages {
-            SwipeGramSettings.hidesSponsoredMessages = value
+        if let value = settings.hidesSponsoredMessages {
+            swipeGram.hidesSponsoredMessages = value
         }
-        if let value = backup.settings.showsUserIDInProfile {
-            SwipeGramSettings.showsUserIDInProfile = value
+        if let value = settings.showsUserIDInProfile {
+            swipeGram.showsUserIDInProfile = value
         }
-        if let value = backup.settings.showsUserDCInProfile {
-            SwipeGramSettings.showsUserDCInProfile = value
+        if let value = settings.showsUserDCInProfile {
+            swipeGram.showsUserDCInProfile = value
         }
-        if let value = backup.settings.showsRegistrationDateInProfile {
-            SwipeGramSettings.showsRegistrationDateInProfile = value
+        if let value = settings.showsRegistrationDateInProfile {
+            swipeGram.showsRegistrationDateInProfile = value
         }
-        if let items = backup.settings.hiddenSettingsItems {
-            SwipeGramSettings.hiddenSettingsItems = Set(items.compactMap { SwipeGramHiddenSettingsItem(rawValue: $0) })
+        if let value = settings.hidesPhoneNumberInSettings {
+            swipeGram.hidesPhoneNumberInSettings = value
         }
-        if let ids = backup.settings.blockedUserIds {
+        if let items = settings.hiddenSettingsItems {
+            swipeGram.hiddenSettingsItems = Set(items.compactMap { SwipeGramHiddenSettingsItem(rawValue: $0) })
+        }
+        if let ids = settings.blockedUserIds {
             var seen = Set<Int64>()
             var unique: [Int64] = []
             for id in ids where seen.insert(id).inserted {
                 unique.append(id)
             }
-            SwipeGramSettings.blockedUserIds = unique
+            swipeGram.blockedUserIds = unique
+        }
+    }
+
+    static func merge(backup: SwipeGramBackupFile, context: AccountContext) -> SwipeGramBackupMergeResult {
+        var result = SwipeGramBackupMergeResult()
+
+        let currentSettingsAccountId = context.account.id.int64
+        SwipeGramBackup.apply(settings: backup.settings, accountId: currentSettingsAccountId)
+        if let settingsByAccount = backup.settingsByAccount {
+            for (accountKey, settings) in settingsByAccount {
+                guard let accountId = Int64(accountKey) else {
+                    continue
+                }
+                SwipeGramBackup.apply(settings: settings, accountId: accountId)
+            }
         }
         if let fonts = backup.settings.customFonts {
             var restoredRecords: [SwipeGramFontRecord] = []

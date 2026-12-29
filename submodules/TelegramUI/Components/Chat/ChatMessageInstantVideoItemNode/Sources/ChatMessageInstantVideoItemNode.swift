@@ -191,7 +191,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         self.recognizer = recognizer
         recognizer.tapActionAtPoint = { [weak self, weak recognizer] point in
-            recognizer?.recognizeTripleTap = SwipeGramSettings.isTripleTapForwardEnabled
+            recognizer?.recognizeTripleTap = self?.item?.context.account.id.int64.map { SwipeGramSettings.forAccount($0).isTripleTapForwardEnabled } ?? false
             if let strongSelf = self {
                 if let shareButtonNode = strongSelf.shareButtonNode, shareButtonNode.frame.contains(point) {
                     return .fail
@@ -207,7 +207,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
                     }
                 }
             }
-            return SwipeGramSettings.isTripleTapForwardEnabled ? .waitForDoubleTap : .waitForSingleTap
+            return self?.item?.context.account.id.int64.map { SwipeGramSettings.forAccount($0).isTripleTapForwardEnabled } ?? false ? .waitForDoubleTap : .waitForSingleTap
         }
         self.view.addGestureRecognizer(recognizer)
         

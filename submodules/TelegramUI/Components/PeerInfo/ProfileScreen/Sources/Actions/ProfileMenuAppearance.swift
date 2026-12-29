@@ -235,6 +235,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
         return ProfileMenuItemAppearance(text: strings.MyProfile_UsernameActionCopy, icon: contextIcon("Copy"), actsAfterDismissal: true)
     case .copyBirthday:
         return ProfileMenuItemAppearance(text: strings.MyProfile_BirthdayActionCopy, icon: contextIcon("Copy"), actsAfterDismissal: true)
+    case .copyUserID:
+        return ProfileMenuItemAppearance(text: "复制 TGID", icon: contextIcon("Copy"), actsAfterDismissal: true)
     case .copyBio:
         return ProfileMenuItemAppearance(text: strings.MyProfile_BioActionCopy, icon: contextIcon("Copy"), actsAfterDismissal: true)
     case .copyDescription:

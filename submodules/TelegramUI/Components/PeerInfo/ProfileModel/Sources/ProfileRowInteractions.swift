@@ -132,7 +132,9 @@ public func profileRowInteraction(_ row: ProfileInfoRow, context: ProfileRowCont
             menu: [menuItem(.copyBirthday, .copyBirthday)],
             iconAction: isToday ? .sendGift : nil
         )
-    case .userID(_), .datacenter(_), .registrationDate(_):
+    case .userID(_):
+        return ProfileRowInteraction(tap: .none, menu: [menuItem(.copyUserID, .copyUserID)])
+    case .datacenter(_), .registrationDate(_):
         return ProfileRowInteraction(tap: .none, menu: [])
     case .fakeChannelWarning(canCopy: false), .scamChannelWarning(canCopy: false), .fakeGroupWarning(canCopy: false), .scamGroupWarning(canCopy: false):
         // Nothing to copy: no menu, as today's (6a review M3).

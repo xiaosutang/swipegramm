@@ -25,6 +25,21 @@ import UniformTypeIdentifiers
 
 private let queue = Queue()
 
+private func swipeGramBlockedUserIds(baseAppBundleId: String, accountId: Int64) -> Set<Int64> {
+    let appGroupName = "group.\(baseAppBundleId)"
+    guard let defaults = UserDefaults(suiteName: appGroupName) else {
+        return []
+    }
+    let key = "SwipeGram.blockedUserIds.account.\(accountId)"
+    let values: [NSNumber]
+    if let scoped = defaults.array(forKey: key) as? [NSNumber] {
+        values = scoped
+    } else {
+        values = defaults.array(forKey: "SwipeGram.blockedUserIds") as? [NSNumber] ?? []
+    }
+    return Set(values.map { $0.int64Value })
+}
+
 private var installedSharedLogger = false
 
 private func setupSharedLogger(rootPath: String, path: String) {
@@ -760,6 +775,7 @@ private final class NotificationServiceHandler {
     private let queue: Queue
     private let accountManager: AccountManager<TelegramAccountManagerTypes>
     private let encryptionParameters: ValueBoxEncryptionParameters
+    private let swipeGramBlockedFlag: Atomic<Bool>
     private var stateManager: AccountStateManager?
 
     private let notificationKeyDisposable = MetaDisposable()
@@ -768,9 +784,10 @@ private final class NotificationServiceHandler {
     // budget started ticking; the connection deadline on the poll path counts from here.
     private let startTimestamp = CFAbsoluteTimeGetCurrent()
 
-    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any]) {
+    init?(queue: Queue, episode: String, updateCurrentContent: @escaping (NotificationContent) -> Void, completed: @escaping () -> Void, requestIdentifier: String, payload: [AnyHashable: Any], swipeGramBlockedFlag: Atomic<Bool>) {
         //debug_linker_fail_test()
         self.queue = queue
+        self.swipeGramBlockedFlag = swipeGramBlockedFlag
 
         // In the extension, database BEGIN/COMMIT/step failures must crash (the system then
         // falls back to displaying the unmodified push) instead of failing silently: silent
@@ -1079,6 +1096,19 @@ private final class NotificationServiceHandler {
                     } else if let encryptionIdString = payloadJson["encryption_id"] as? String {
                         if let encryptionIdValue = Int64(encryptionIdString) {
                             peerId = PeerId(namespace: Namespaces.Peer.SecretChat, id: PeerId.Id._internalFromInt64Value(encryptionIdValue))
+                        }
+                    }
+
+                    let blockedUserIds = swipeGramBlockedUserIds(baseAppBundleId: baseAppBundleId, accountId: recordId.int64)
+                    if !blockedUserIds.isEmpty {
+                        var swipeGramSenderId: Int64?
+                        if let fromIdString = payloadJson["from_id"] as? String, let value = Int64(fromIdString) {
+                            swipeGramSenderId = value
+                        } else if let peerId, peerId.namespace == Namespaces.Peer.CloudUser {
+                            swipeGramSenderId = peerId.toInt64()
+                        }
+                        if let swipeGramSenderId, blockedUserIds.contains(swipeGramSenderId) {
+                            strongSelf.swipeGramBlockedFlag.swap(true)
                         }
                     }
                     
@@ -2701,12 +2731,23 @@ final class NotificationService: UNNotificationServiceExtension {
         self.impl = nil
 
         let content = self.content
+        let swipeGramBlockedFlag = Atomic<Bool>(value: false)
 
         self.impl = QueueLocalObject(queue: queue, generate: { [weak self] in
             return BoxedNotificationServiceHandler(value: NotificationServiceHandler(
                 queue: queue,
                 episode: episode,
                 updateCurrentContent: { value in
+                    var value = value
+                    if swipeGramBlockedFlag.with({ $0 }) {
+                        value.title = ""
+                        value.subtitle = ""
+                        value.body = ""
+                        value.sound = nil
+                        value.badge = nil
+                        value.attachments = []
+                        value.userInfo["swipegramBlockedSender"] = true
+                    }
                     let _ = content.swap(value)
                 },
                 completed: {
@@ -2730,7 +2771,8 @@ final class NotificationService: UNNotificationServiceExtension {
                     }
                 },
                 requestIdentifier: request.identifier,
-                payload: request.content.userInfo
+                payload: request.content.userInfo,
+                swipeGramBlockedFlag: swipeGramBlockedFlag
             ))
         })
     }

@@ -244,7 +244,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         self.serverShowCallsTab = showCallsTab
         self.serverShowNewsTab = showNewsTab
-        let tabSettings = SwipeGramTabSettings()
+        let tabSettings = SwipeGramTabSettings(accountId: self.context.account.id.int64)
         if tabSettings.showContactsTab {
             controllers.append(contactsController)
         }
@@ -303,7 +303,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
         self.serverShowCallsTab = showCallsTab
         self.serverShowNewsTab = showNewsTab
-        let tabSettings = SwipeGramTabSettings()
+        let tabSettings = SwipeGramTabSettings(accountId: self.context.account.id.int64)
         var controllers: [ViewController] = []
         if tabSettings.showContactsTab, let contactsController = self.contactsController {
             controllers.append(contactsController)

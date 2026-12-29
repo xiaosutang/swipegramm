@@ -121,7 +121,7 @@ final class ProfileSafetyHandler: ProfileActionHandler {
         guard let peerId = self.environment.peerId(for: .user) else {
             return
         }
-        SwipeGramSettings.setUserBlocked(peerId.id._internalGetInt64Value(), blocked: blocked)
+        SwipeGramSettings.forAccount(self.environment.context.account.id.int64).setUserBlocked(peerId.id._internalGetInt64Value(), blocked: blocked)
         self.environment.toast(.universal(animation: "anim_banned", scale: 0.066, colors: [:], title: blocked ? "已屏蔽对方所有发言" : "已取消屏蔽对方发言", text: "", customUndoText: nil, timeout: nil))
     }
 

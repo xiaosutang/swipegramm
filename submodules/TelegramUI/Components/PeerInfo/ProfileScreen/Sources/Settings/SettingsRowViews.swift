@@ -103,7 +103,12 @@ enum SettingsRowBuilder {
                         if case let .user(user) = data.peer {
                             phone = user.phone ?? ""
                         }
-                        let phoneNumber = formatPhoneNumber(context: context, number: phone)
+                        let phoneNumber: String
+                        if SwipeGramSettings.forAccount(context.account.id.int64).hidesPhoneNumberInSettings {
+                            phoneNumber = "已隐藏"
+                        } else {
+                            phoneNumber = formatPhoneNumber(context: context, number: phone)
+                        }
                         let anchor = strings.Settings_CheckPhoneNumberFAQAnchor
                         cardRows.append(notice("phone.notice", title: strings.Settings_CheckPhoneNumberTitle(phoneNumber).string, text: strings.Settings_CheckPhoneNumberText, isWarning: false, linkAction: { link in
                             if case .tap = link {
@@ -328,7 +333,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     if let tonState = data.tonState {
         f.tonValue = tonState.balance.value
     }
-    f.hiddenSettingsItems = Set(SwipeGramSettings.hiddenSettingsItems.map { $0.rawValue })
+    f.hiddenSettingsItems = Set(SwipeGramSettings.forAccount(context.account.id.int64).hiddenSettingsItems.map { $0.rawValue })
     return f
 }
 

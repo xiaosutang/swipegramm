@@ -12,7 +12,7 @@ import UndoUI
 
 public final class SwipeVideoFeedController: ViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     private let context: AccountContext
-    private let sourceStore = SwipeVideoSourceStore()
+    private let sourceStore: SwipeVideoSourceStore
     private let mode: SwipeVideoFeedMode
     private let likedStore: SwipeLikedVideoStore
     private let favoriteStore: SwipeFavoriteStore
@@ -73,6 +73,7 @@ public final class SwipeVideoFeedController: ViewController, UICollectionViewDat
 
     public init(context: AccountContext, mode: SwipeVideoFeedMode = .sources, startMessageId: MessageId? = nil) {
         self.context = context
+        self.sourceStore = SwipeVideoSourceStore(accountId: context.account.id.int64)
         self.mode = mode
         self.pendingStartMessageId = startMessageId
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }

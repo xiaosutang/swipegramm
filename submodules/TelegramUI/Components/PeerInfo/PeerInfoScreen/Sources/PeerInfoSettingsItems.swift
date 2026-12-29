@@ -295,12 +295,12 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     
     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     let isPremiumDisabled = premiumConfiguration.isPremiumDisabled
-    if !SwipeGramSettings.isSettingsItemHidden(.premium) && (!isPremiumDisabled || context.isPremium) {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.premium) && (!isPremiumDisabled || context.isPremium) {
         items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 100, label: .text(""), text: presentationData.strings.Settings_Premium, icon: PresentationResourcesSettings.premium, action: {
             interaction.openSettings(.premium)
         }))
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.stars), let starsState = data.starsState {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.stars), let starsState = data.starsState {
         if !isPremiumDisabled || abs(starsState.balance.value) > 0 {
             let balanceText: NSAttributedString
             if abs(starsState.balance.value) > 0 {
@@ -317,7 +317,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.ton), let tonState = data.tonState {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.ton), let tonState = data.tonState {
         if abs(tonState.balance.value) > 0 {
             let balanceText: NSAttributedString
             if abs(tonState.balance.value) > 0 {
@@ -334,12 +334,12 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.business) && (!isPremiumDisabled || context.isPremium) {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.business) && (!isPremiumDisabled || context.isPremium) {
         items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 104, label: .text(""), additionalBadgeLabel: nil, text: presentationData.strings.Settings_Business, icon: PresentationResourcesSettings.business, action: {
             interaction.openSettings(.businessSetup)
         }))
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.sendGift), let starsState = data.starsState {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.sendGift), let starsState = data.starsState {
         if !isPremiumDisabled || starsState.balance > StarsAmount.zero {
             items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 105, label: .text(""), text: presentationData.strings.Settings_SendGift, icon: PresentationResourcesSettings.premiumGift, action: {
                 interaction.openSettings(.premiumGift)
@@ -360,17 +360,17 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         }
     }
     
-    if !SwipeGramSettings.isSettingsItemHidden(.support) {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.support) {
         items[.support]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_Support, icon: PresentationResourcesSettings.support, action: {
             interaction.openSettings(.support)
         }))
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.faq) {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.faq) {
         items[.support]!.append(PeerInfoScreenDisclosureItem(id: 1, text: presentationData.strings.Settings_FAQ, icon: PresentationResourcesSettings.faq, action: {
             interaction.openSettings(.faq)
         }))
     }
-    if !SwipeGramSettings.isSettingsItemHidden(.tips) {
+    if !SwipeGramSettings.forAccount(context.account.id.int64).isSettingsItemHidden(.tips) {
         items[.support]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_Tips, icon: PresentationResourcesSettings.tips, action: {
             interaction.openSettings(.tips)
         }))
@@ -494,7 +494,13 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     }
     
     if case let .user(user) = data.peer {
-        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? ""), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
+        let phoneLabel: String
+        if SwipeGramSettings.forAccount(context.account.id.int64).hidesPhoneNumberInSettings {
+            phoneLabel = "已隐藏"
+        } else {
+            phoneLabel = user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? ""
+        }
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(phoneLabel), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
             interaction.openSettings(.phoneNumber)
         }))
     }

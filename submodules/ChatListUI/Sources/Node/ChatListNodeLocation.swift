@@ -56,6 +56,57 @@ private func filteredCommunityChatListItems(_ items: [EngineChatList.Item]) -> [
     }
 }
 
+private func swipeGramFilterChatListUpdate(account: Account, update: ChatListNodeViewUpdate) -> Signal<ChatListNodeViewUpdate, NoError> {
+    let blockedUserIds = Set(SwipeGramSettings.forAccount(account.id.int64).blockedUserIds)
+    guard !blockedUserIds.isEmpty else {
+        return .single(update)
+    }
+    let needsFilter = update.list.items.contains { item in
+        if item.messages.contains(where: { message in
+            if let author = message.author {
+                return blockedUserIds.contains(author.id.toInt64())
+            }
+            return false
+        }) {
+            return true
+        }
+        if let counters = item.readCounters, counters.count > 0 {
+            return true
+        }
+        return false
+    }
+    guard needsFilter else {
+        return .single(update)
+    }
+    return account.postbox.transaction { transaction -> EngineChatList in
+        let items = update.list.items.map { item -> EngineChatList.Item in
+            let messages = item.messages.filter { message in
+                guard let author = message.author else {
+                    return true
+                }
+                return !blockedUserIds.contains(author.id.toInt64())
+            }
+            var readCounters = item.readCounters
+            if let counters = item.readCounters, counters.count > 0, case let .chatList(peerId) = item.id, let state = counters._asReadCounters() {
+                let filtered = transaction.swipeGramFilteredReadState(peerId: peerId, state: state, excludingAuthorIds: blockedUserIds)
+                readCounters = EnginePeerReadCounters(state: filtered, isMuted: counters.isMuted)
+            }
+            return item.withUpdatedCommunitySummary(messages: messages, readCounters: readCounters)
+        }
+        return EngineChatList(
+            items: items,
+            groupItems: update.list.groupItems,
+            additionalItems: update.list.additionalItems,
+            hasEarlier: update.list.hasEarlier,
+            hasLater: update.list.hasLater,
+            isLoading: update.list.isLoading
+        )
+    }
+    |> map { list in
+        return ChatListNodeViewUpdate(list: list, type: update.type, scrollPosition: update.scrollPosition)
+    }
+}
+
 private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, update: ChatListNodeViewUpdate) -> Signal<ChatListNodeViewUpdate, NoError> {
     let baseItems = filteredCommunityChatListItems(update.list.items)
     let baseList = EngineChatList(
@@ -72,7 +123,7 @@ private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, upda
         return communityPeerId(item: item)
     }
     if communityIds.isEmpty {
-        return .single(baseUpdate)
+        return swipeGramFilterChatListUpdate(account: account, update: baseUpdate)
     }
 
     var isFirstSummary = true
@@ -106,6 +157,9 @@ private func chatListNodeViewUpdateWithCommunitySummaries(account: Account, upda
             isLoading: baseList.isLoading
         )
         return ChatListNodeViewUpdate(list: list, type: updatedType, scrollPosition: updatedScrollPosition)
+    }
+    |> mapToSignal { update in
+        return swipeGramFilterChatListUpdate(account: account, update: update)
     }
 }
 

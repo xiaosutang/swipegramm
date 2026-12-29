@@ -182,7 +182,7 @@ func chatHistoryEntriesForView(
             continue
         }
 
-        if let author = message.author, SwipeGramSettings.isUserBlocked(author.id.toInt64()) {
+        if let author = message.author, SwipeGramSettings.forAccount(context.account.id.int64).isUserBlocked(author.id.toInt64()) {
             continue loop
         }
 

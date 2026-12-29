@@ -3494,6 +3494,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             completionHandler([])
             return
         }
+        if (notification.request.content.userInfo["swipegramBlockedSender"] as? Bool) == true {
+            completionHandler([])
+            return
+        }
         
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in

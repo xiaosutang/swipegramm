@@ -3359,6 +3359,22 @@ final class MessageHistoryTable: Table {
         return (count, holes, messageIds)
     }
     
+    func incomingMessageCountInIdRange(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id, excludingAuthorIds: Set<Int64>) -> Int {
+        guard minId <= maxId, !excludingAuthorIds.isEmpty else {
+            return 0
+        }
+        var count = 0
+        for index in self.messageHistoryIndexTable.incomingMessageIndicesInRange(peerId: peerId, namespace: namespace, minId: minId, maxId: maxId) {
+            guard let message = self.getMessage(index) else {
+                continue
+            }
+            if let authorId = message.authorId ?? (peerId.namespace._internalGetInt32Value() == 0 ? peerId : nil), excludingAuthorIds.contains(authorId.toInt64()) {
+                count += 1
+            }
+        }
+        return count
+    }
+
     func outgoingMessageCountInRange(_ peerId: PeerId, namespace: MessageId.Namespace, fromIndex: MessageIndex, toIndex: MessageIndex) -> [MessageId] {
         var messageIds: [MessageId] = []
         self.valueBox.range(self.table, start: self.key(fromIndex).predecessor, end: self.key(toIndex).successor, values: { key, value in

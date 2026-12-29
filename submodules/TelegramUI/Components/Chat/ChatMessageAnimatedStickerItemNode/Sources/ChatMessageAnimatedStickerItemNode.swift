@@ -321,7 +321,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
         
         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
         recognizer.tapActionAtPoint = { [weak self, weak recognizer] point in
-            recognizer?.recognizeTripleTap = SwipeGramSettings.isTripleTapForwardEnabled
+            recognizer?.recognizeTripleTap = self?.item?.context.account.id.int64.map { SwipeGramSettings.forAccount($0).isTripleTapForwardEnabled } ?? false
             if let strongSelf = self {
                 if let shareButtonNode = strongSelf.shareButtonNode, shareButtonNode.frame.contains(point) {
                     return .fail

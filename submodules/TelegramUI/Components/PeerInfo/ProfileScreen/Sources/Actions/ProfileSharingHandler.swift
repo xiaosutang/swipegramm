@@ -74,6 +74,8 @@ final class ProfileSharingHandler: ProfileActionHandler {
             self.openQrCode()
         case .copyBirthday:
             self.copyBirthday()
+        case .copyUserID:
+            self.copyUserID()
         case .copyBio:
             self.copyBio()
         case .translateBio:
@@ -180,6 +182,14 @@ final class ProfileSharingHandler: ProfileActionHandler {
         }
         UIPasteboard.general.string = profileBusinessHoursTextToCopy(businessHours: businessHours, presentationData: environment.presentationData, displayLocalTimezone: environment.businessHoursShowsLocalTime)
         self.copyToast(environment.presentationData.strings.MyProfile_ToastHoursCopied)
+    }
+
+    private func copyUserID() {
+        guard case let .user(user) = self.environment.userPeer else {
+            return
+        }
+        UIPasteboard.general.string = "\(user.id.id._internalGetInt64Value())"
+        self.copyToast("TGID 已复制")
     }
 
     private func copyPhone() {

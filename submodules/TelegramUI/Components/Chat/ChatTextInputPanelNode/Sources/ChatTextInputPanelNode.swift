@@ -3112,7 +3112,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         self.menuButton.isUserInteractionEnabled = hasMenuButton
         
-        let hidesVoiceButton = SwipeGramSettings.hidesVoiceButton && mediaRecordingState == nil && !isAgentLayout
+        let hidesVoiceButton = (self.context.map { SwipeGramSettings.forAccount($0).hidesVoiceButton } ?? false) && mediaRecordingState == nil && !isAgentLayout
         var textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
         if additionalSideInsets.right > 0.0 {
             textFieldInsets.right += additionalSideInsets.right / 3.0
@@ -5419,7 +5419,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         var hideMicButton = false
         var hideMicButtonBackground = false
-        let hidesVoiceButton = SwipeGramSettings.hidesVoiceButton && self.presentationInterfaceState?.inputTextPanelState.mediaRecordingState == nil && !self.isAgentLayout
+        let hidesVoiceButton = (self.context.map { SwipeGramSettings.forAccount($0).hidesVoiceButton } ?? false) && self.presentationInterfaceState?.inputTextPanelState.mediaRecordingState == nil && !self.isAgentLayout
         if hidesVoiceButton {
             hideMicButton = true
         }

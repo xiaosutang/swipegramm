@@ -901,13 +901,13 @@ extension PeerInfoScreenNode {
                                 })))
                             }
                         }
-                        let localBlocked = SwipeGramSettings.isUserBlocked(user.id.id._internalGetInt64Value())
+                        let localBlocked = SwipeGramSettings.forAccount(strongSelf.context.account.id.int64).isUserBlocked(user.id.id._internalGetInt64Value())
                         items.append(.action(ContextMenuActionItem(text: localBlocked ? "取消屏蔽对方发言" : "屏蔽对方所有发言", icon: { theme in
                             generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.contextMenu.primaryColor)
                         }, action: { [weak self] _, f in
                             f(.dismissWithoutContent)
                             let newValue = !localBlocked
-                            SwipeGramSettings.setUserBlocked(user.id.id._internalGetInt64Value(), blocked: newValue)
+                            SwipeGramSettings.forAccount(strongSelf.context.account.id.int64).setUserBlocked(user.id.id._internalGetInt64Value(), blocked: newValue)
                             if let strongSelf = self {
                                 strongSelf.controller?.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .universal(animation: "anim_banned", scale: 0.066, colors: [:], title: newValue ? "已屏蔽对方所有发言" : "已取消屏蔽对方发言", text: "", customUndoText: nil, timeout: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), in: .current)
                             }
