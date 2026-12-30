@@ -524,6 +524,17 @@ public final class Transaction {
         return self.postbox?.readStateTable.getCombinedState(id)
     }
 
+    public func swipeGramSearchLocalPeerIds(query: String) -> [PeerId] {
+        assert(!self.disposed)
+        guard let postbox = self.postbox else {
+            return []
+        }
+        let regularTokens = stringIndexTokens(query, transliteration: .none)
+        let transliteratedTokens = stringIndexTokens(query, transliteration: .transliterated)
+        let peerIds = postbox.peerNameIndexTable.matchingAllPeerIds(tokens: (regular: regularTokens, transliterated: transliteratedTokens))
+        return peerIds.filter { postbox.peerTable.get($0) != nil }
+    }
+
     public func swipeGramFilteredReadState(peerId: PeerId, state: CombinedPeerReadState, excludingAuthorIds: Set<Int64>) -> CombinedPeerReadState {
         assert(!self.disposed)
         guard !excludingAuthorIds.isEmpty, let postbox = self.postbox else {

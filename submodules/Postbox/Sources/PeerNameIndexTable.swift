@@ -257,6 +257,15 @@ final class PeerNameIndexTable: Table {
         }
     }
     
+    func matchingAllPeerIds(tokens: (regular: [ValueBoxKey], transliterated: [ValueBoxKey]?)) -> [PeerId] {
+        var peerIds = self.peerNameTokenIndexTable.matchingReferences(namespace: self.reverseIndexNamespace, tokens: tokens.regular)
+        if let transliterated = tokens.transliterated, tokens.regular != transliterated {
+            let transliteratedPeerIds = self.peerNameTokenIndexTable.matchingReferences(namespace: self.reverseIndexNamespace, tokens: transliterated)
+            peerIds.formUnion(transliteratedPeerIds)
+        }
+        return peerIds.map { PeerId($0.value) }
+    }
+
     func matchingPeerIds(tokens: (regular: [ValueBoxKey], transliterated: [ValueBoxKey]?), categories: PeerNameIndexCategories, chatListIndexTable: ChatListIndexTable, contactTable: ContactTable) -> (chats: [PeerId], contacts: [PeerId]) {
         if categories.isEmpty {
             return ([], [])
