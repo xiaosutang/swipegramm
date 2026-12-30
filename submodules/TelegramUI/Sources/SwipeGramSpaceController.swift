@@ -170,7 +170,7 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
         case 1:
             return 3
         case 2:
-            return 3
+            return 4
         case 3:
             return 2
         case 4:
@@ -350,6 +350,11 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             if indexPath.row == 1 {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
                 self.configureSwitchCell(cell, title: "隐藏语音按钮", iconName: "mic.slash.fill", isOn: self.swipeGram.hidesVoiceButton, tag: 11, theme: theme)
+                return cell
+            }
+            if indexPath.row == 3 {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "switchCell", for: indexPath)
+                self.configureSwitchCell(cell, title: "低发热模式", iconName: "leaf.fill", isOn: self.swipeGram.isLowHeatModeEnabled, tag: 12, theme: theme)
                 return cell
             }
             let cell: UITableViewCell
@@ -630,6 +635,8 @@ final class SwipeGramSpaceController: ViewController, UITableViewDataSource, UIT
             self.swipeGram.isTripleTapForwardEnabled = sender.isOn
         case 11:
             self.swipeGram.hidesVoiceButton = sender.isOn
+        case 12:
+            self.swipeGram.isLowHeatModeEnabled = sender.isOn
         case 20:
             self.swipeGram.hidesSponsoredMessages = sender.isOn
         case 21:

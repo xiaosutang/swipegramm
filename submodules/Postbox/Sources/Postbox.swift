@@ -535,27 +535,12 @@ public final class Transaction {
         return peerIds.filter { postbox.peerTable.get($0) != nil }
     }
 
-    public func swipeGramFilteredReadState(peerId: PeerId, state: CombinedPeerReadState, excludingAuthorIds: Set<Int64>) -> CombinedPeerReadState {
+    public func swipeGramBlockedMessageIds(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id, excludingAuthorIds: Set<Int64>) -> [MessageId.Id] {
         assert(!self.disposed)
-        guard !excludingAuthorIds.isEmpty, let postbox = self.postbox else {
-            return state
+        guard minId <= maxId, !excludingAuthorIds.isEmpty, let postbox = self.postbox else {
+            return []
         }
-        var states: [(MessageId.Namespace, PeerReadState)] = []
-        for (namespace, peerState) in state.states {
-            switch peerState {
-            case let .idBased(maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):
-                if count > 0 && maxIncomingReadId < maxKnownId && maxIncomingReadId < Int32.max {
-                    let excludedCount = postbox.messageHistoryTable.incomingMessageCountInIdRange(peerId: peerId, namespace: namespace, minId: maxIncomingReadId + 1, maxId: maxKnownId, excludingAuthorIds: excludingAuthorIds)
-                    let filteredCount = max(0, count - Int32(excludedCount))
-                    states.append((namespace, .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: filteredCount, markedUnread: markedUnread)))
-                } else {
-                    states.append((namespace, peerState))
-                }
-            case .indexBased:
-                states.append((namespace, peerState))
-            }
-        }
-        return CombinedPeerReadState(states: states)
+        return postbox.messageHistoryTable.incomingMessageIdsInIdRange(peerId: peerId, namespace: namespace, minId: minId, maxId: maxId, excludingAuthorIds: excludingAuthorIds)
     }
     
     public func getPeerNotificationSettings(id: PeerId) -> PeerNotificationSettings? {

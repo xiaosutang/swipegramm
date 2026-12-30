@@ -12,6 +12,8 @@ import GalleryUI
 final class SwipeVideoFeedCell: UICollectionViewCell {
     private let hostNode = ASDisplayNode()
     private var videoNode: UniversalVideoNode?
+    private var context: AccountContext?
+    private var item: SwipeVideoItem?
     private var messageId: MessageId?
     private var videoDimensions: PixelDimensions?
     private var isUserPaused: Bool = false
@@ -74,14 +76,35 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
     }
 
     func configure(context: AccountContext, item: SwipeVideoItem, isCurrent: Bool) {
-        if self.messageId == item.messageId, self.videoNode != nil {
+        if self.messageId == item.messageId, self.item != nil {
             self.setCurrent(isCurrent)
             return
         }
         self.clearVideo()
+        self.context = context
+        self.item = item
         self.messageId = item.messageId
         self.videoDimensions = item.file.dimensions
+        if !self.isLowHeatModeEnabled {
+            self.attachVideoIfNeeded()
+        }
+        self.setCurrent(isCurrent)
+    }
 
+    private var isLowHeatModeEnabled: Bool {
+        guard let context = self.context else {
+            return false
+        }
+        return SwipeGramSettings.forAccount(context.account.id.int64).isLowHeatModeEnabled
+    }
+
+    private func attachVideoIfNeeded() {
+        if self.videoNode != nil {
+            return
+        }
+        guard let context = self.context, let item = self.item else {
+            return
+        }
         let message = item.message
         let file = item.file
         let content = NativeVideoContent(
@@ -116,14 +139,14 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
             videoNode.frame = layout.frame
             videoNode.updateLayout(size: layout.frame.size, actualSize: layout.actualSize, transition: .immediate)
         }
-        self.setCurrent(isCurrent)
     }
 
     func setCurrent(_ isCurrent: Bool) {
-        guard let videoNode = self.videoNode else {
-            return
-        }
         if isCurrent {
+            self.attachVideoIfNeeded()
+            guard let videoNode = self.videoNode else {
+                return
+            }
             videoNode.canAttachContent = true
             if self.isUserPaused {
                 videoNode.pause()
@@ -132,18 +155,29 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
             }
         } else {
             self.isUserPaused = false
-            videoNode.pause()
-            videoNode.canAttachContent = false
+            if self.isLowHeatModeEnabled {
+                self.detachVideo()
+            } else {
+                self.attachVideoIfNeeded()
+                if let videoNode = self.videoNode {
+                    videoNode.pause()
+                    videoNode.canAttachContent = false
+                }
+            }
         }
     }
 
     func pauseAndDetach() {
-        guard let videoNode = self.videoNode else {
-            return
-        }
         self.isUserPaused = false
-        videoNode.pause()
-        videoNode.canAttachContent = false
+        if self.isLowHeatModeEnabled {
+            self.detachVideo()
+        } else {
+            guard let videoNode = self.videoNode else {
+                return
+            }
+            videoNode.pause()
+            videoNode.canAttachContent = false
+        }
     }
 
     @discardableResult
@@ -160,13 +194,19 @@ final class SwipeVideoFeedCell: UICollectionViewCell {
         return self.isUserPaused
     }
 
-    func clearVideo() {
+    private func detachVideo() {
         if let videoNode = self.videoNode {
             videoNode.pause()
             videoNode.canAttachContent = false
             videoNode.removeFromSupernode()
             self.videoNode = nil
         }
+    }
+
+    func clearVideo() {
+        self.detachVideo()
+        self.context = nil
+        self.item = nil
         self.messageId = nil
         self.videoDimensions = nil
         self.isUserPaused = false

@@ -3359,20 +3359,20 @@ final class MessageHistoryTable: Table {
         return (count, holes, messageIds)
     }
     
-    func incomingMessageCountInIdRange(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id, excludingAuthorIds: Set<Int64>) -> Int {
+    func incomingMessageIdsInIdRange(peerId: PeerId, namespace: MessageId.Namespace, minId: MessageId.Id, maxId: MessageId.Id, excludingAuthorIds: Set<Int64>) -> [MessageId.Id] {
         guard minId <= maxId, !excludingAuthorIds.isEmpty else {
-            return 0
+            return []
         }
-        var count = 0
+        var result: [MessageId.Id] = []
         for index in self.messageHistoryIndexTable.incomingMessageIndicesInRange(peerId: peerId, namespace: namespace, minId: minId, maxId: maxId) {
             guard let message = self.getMessage(index) else {
                 continue
             }
             if let authorId = message.authorId ?? (peerId.namespace._internalGetInt32Value() == 0 ? peerId : nil), excludingAuthorIds.contains(authorId.toInt64()) {
-                count += 1
+                result.append(index.id)
             }
         }
-        return count
+        return result
     }
 
     func outgoingMessageCountInRange(_ peerId: PeerId, namespace: MessageId.Namespace, fromIndex: MessageIndex, toIndex: MessageIndex) -> [MessageId] {

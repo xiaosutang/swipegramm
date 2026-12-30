@@ -68,6 +68,7 @@ public final class SwipeGramSettings {
     private static let hidesPhoneNumberInSettingsKey = "SwipeGram.hidesPhoneNumberInSettings"
     private static let hiddenSettingsItemsKey = "SwipeGram.hiddenSettingsItems"
     private static let blockedUserIdsKey = "SwipeGram.blockedUserIds"
+    private static let lowHeatModeKey = "SwipeGram.lowHeatMode"
 
     public init(accountId: Int64) {
         self.accountId = accountId
@@ -290,6 +291,15 @@ public final class SwipeGramSettings {
         }
         set {
             self.setBool(newValue, SwipeGramSettings.hidesVoiceButtonKey)
+        }
+    }
+
+    public var isLowHeatModeEnabled: Bool {
+        get {
+            return self.boolValue(SwipeGramSettings.lowHeatModeKey)
+        }
+        set {
+            self.setBool(newValue, SwipeGramSettings.lowHeatModeKey)
         }
     }
 }

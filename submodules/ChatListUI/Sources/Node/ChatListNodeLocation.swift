@@ -56,6 +56,129 @@ private func filteredCommunityChatListItems(_ items: [EngineChatList.Item]) -> [
     }
 }
 
+private final class SwipeGramBlockedReadStateCache {
+    private struct Key: Hashable {
+        let accountId: Int64
+        let peerId: Int64
+        let namespace: Int32
+    }
+
+    private struct Entry {
+        let blocked: Set<Int64>
+        var minId: Int32
+        let maxId: Int32
+        var unreadCount: Int32
+        var blockedIds: Set<Int32>
+    }
+
+    private var entries: [Key: Entry] = [:]
+    private let lock = NSLock()
+    private let maxEntries = 2048
+
+    func cachedExcludedCount(accountId: Int64, peerId: Int64, namespace: Int32, minId: Int32, maxId: Int32, unreadCount: Int32, blocked: Set<Int64>) -> Int32? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let key = Key(accountId: accountId, peerId: peerId, namespace: namespace)
+        guard let entry = self.entries[key], entry.blocked == blocked, entry.minId == minId, entry.maxId == maxId, entry.unreadCount == unreadCount else {
+            return nil
+        }
+        return Int32(entry.blockedIds.count)
+    }
+
+    func resolveExcludedCount(accountId: Int64, peerId: Int64, namespace: Int32, minId: Int32, maxId: Int32, unreadCount: Int32, blocked: Set<Int64>, scan: (Int32, Int32) -> [Int32]) -> Int32 {
+        let key = Key(accountId: accountId, peerId: peerId, namespace: namespace)
+
+        self.lock.lock()
+        if let entry = self.entries[key], entry.blocked == blocked, minId >= entry.minId {
+            if maxId == entry.maxId && (minId > entry.minId || unreadCount == entry.unreadCount) {
+                var ids = entry.blockedIds
+                if minId > entry.minId {
+                    ids = ids.filter { $0 > minId }
+                }
+                self.entries[key] = Entry(blocked: blocked, minId: minId, maxId: maxId, unreadCount: unreadCount, blockedIds: ids)
+                self.lock.unlock()
+                return Int32(ids.count)
+            } else if maxId > entry.maxId {
+                let scanMinId = entry.maxId + 1
+                self.lock.unlock()
+                let newIds = Set(scan(scanMinId, maxId).filter { $0 >= scanMinId && $0 <= maxId })
+                self.lock.lock()
+                var ids = entry.blockedIds.filter { $0 > minId }
+                ids.formUnion(newIds.filter { $0 > minId })
+                if self.entries.count >= self.maxEntries {
+                    self.entries.removeAll()
+                }
+                self.entries[key] = Entry(blocked: blocked, minId: minId, maxId: maxId, unreadCount: unreadCount, blockedIds: ids)
+                self.lock.unlock()
+                return Int32(ids.count)
+            }
+        }
+        self.lock.unlock()
+
+        let ids = Set(scan(minId, maxId).filter { $0 >= minId && $0 <= maxId })
+        self.lock.lock()
+        if self.entries.count >= self.maxEntries {
+            self.entries.removeAll()
+        }
+        self.entries[key] = Entry(blocked: blocked, minId: minId, maxId: maxId, unreadCount: unreadCount, blockedIds: ids)
+        self.lock.unlock()
+        return Int32(ids.count)
+    }
+}
+
+private let swipeGramBlockedReadStateCache = SwipeGramBlockedReadStateCache()
+
+private func swipeGramFilteredItems(accountId: Int64, items: [EngineChatList.Item], blockedUserIds: Set<Int64>, cachedOnly: Bool, transaction: Transaction?) -> [EngineChatList.Item]? {
+    var result: [EngineChatList.Item] = []
+    result.reserveCapacity(items.count)
+    for item in items {
+        let messages = item.messages.filter { message in
+            guard let author = message.author else {
+                return true
+            }
+            return !blockedUserIds.contains(author.id.toInt64())
+        }
+        var readCounters = item.readCounters
+        if let counters = item.readCounters, counters.count > 0, case let .chatList(peerId) = item.id, let state = counters._asReadCounters() {
+            var states: [(MessageId.Namespace, PeerReadState)] = []
+            for (namespace, peerState) in state.states {
+                switch peerState {
+                case let .idBased(maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):
+                    if count > 0 && maxIncomingReadId < maxKnownId && maxIncomingReadId < Int32.max {
+                        let minId = maxIncomingReadId + 1
+                        let maxId = maxKnownId
+                        let excluded: Int32?
+                        if cachedOnly {
+                            excluded = swipeGramBlockedReadStateCache.cachedExcludedCount(accountId: accountId, peerId: peerId.toInt64(), namespace: namespace, minId: minId, maxId: maxId, unreadCount: count, blocked: blockedUserIds)
+                        } else if let transaction {
+                            excluded = swipeGramBlockedReadStateCache.resolveExcludedCount(accountId: accountId, peerId: peerId.toInt64(), namespace: namespace, minId: minId, maxId: maxId, unreadCount: count, blocked: blockedUserIds, scan: { scanMinId, scanMaxId in
+                                transaction.swipeGramBlockedMessageIds(peerId: peerId, namespace: namespace, minId: scanMinId, maxId: scanMaxId, excludingAuthorIds: blockedUserIds)
+                            })
+                        } else {
+                            excluded = nil
+                        }
+                        if let excluded {
+                            let filteredCount = max(0, count - excluded)
+                            states.append((namespace, .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: filteredCount, markedUnread: markedUnread)))
+                        } else if cachedOnly {
+                            return nil
+                        } else {
+                            states.append((namespace, peerState))
+                        }
+                    } else {
+                        states.append((namespace, peerState))
+                    }
+                case .indexBased:
+                    states.append((namespace, peerState))
+                }
+            }
+            readCounters = EnginePeerReadCounters(state: CombinedPeerReadState(states: states), isMuted: counters.isMuted)
+        }
+        result.append(item.withUpdatedCommunitySummary(messages: messages, readCounters: readCounters))
+    }
+    return result
+}
+
 private func swipeGramFilterChatListUpdate(account: Account, update: ChatListNodeViewUpdate) -> Signal<ChatListNodeViewUpdate, NoError> {
     let blockedUserIds = Set(SwipeGramSettings.forAccount(account.id.int64).blockedUserIds)
     guard !blockedUserIds.isEmpty else {
@@ -78,21 +201,20 @@ private func swipeGramFilterChatListUpdate(account: Account, update: ChatListNod
     guard needsFilter else {
         return .single(update)
     }
+    let accountId = account.id.int64
+    if let items = swipeGramFilteredItems(accountId: accountId, items: update.list.items, blockedUserIds: blockedUserIds, cachedOnly: true, transaction: nil) {
+        let list = EngineChatList(
+            items: items,
+            groupItems: update.list.groupItems,
+            additionalItems: update.list.additionalItems,
+            hasEarlier: update.list.hasEarlier,
+            hasLater: update.list.hasLater,
+            isLoading: update.list.isLoading
+        )
+        return .single(ChatListNodeViewUpdate(list: list, type: update.type, scrollPosition: update.scrollPosition))
+    }
     return account.postbox.transaction { transaction -> EngineChatList in
-        let items = update.list.items.map { item -> EngineChatList.Item in
-            let messages = item.messages.filter { message in
-                guard let author = message.author else {
-                    return true
-                }
-                return !blockedUserIds.contains(author.id.toInt64())
-            }
-            var readCounters = item.readCounters
-            if let counters = item.readCounters, counters.count > 0, case let .chatList(peerId) = item.id, let state = counters._asReadCounters() {
-                let filtered = transaction.swipeGramFilteredReadState(peerId: peerId, state: state, excludingAuthorIds: blockedUserIds)
-                readCounters = EnginePeerReadCounters(state: filtered, isMuted: counters.isMuted)
-            }
-            return item.withUpdatedCommunitySummary(messages: messages, readCounters: readCounters)
-        }
+        let items = swipeGramFilteredItems(accountId: accountId, items: update.list.items, blockedUserIds: blockedUserIds, cachedOnly: false, transaction: transaction) ?? update.list.items
         return EngineChatList(
             items: items,
             groupItems: update.list.groupItems,

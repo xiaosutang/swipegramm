@@ -34,10 +34,11 @@ struct SwipeGramBackupSettingsData: Codable {
     var hidesPhoneNumberInSettings: Bool?
     var hiddenSettingsItems: [String]?
     var blockedUserIds: [Int64]?
+    var lowHeatMode: Bool?
 }
 
 struct SwipeGramBackupFile: Codable {
-    static let currentVersion: Int = 4
+    static let currentVersion: Int = 5
 
     var version: Int
     var exportedAt: Double
@@ -119,7 +120,8 @@ enum SwipeGramBackup {
             showsRegistrationDateInProfile: swipeGram.showsRegistrationDateInProfile,
             hidesPhoneNumberInSettings: swipeGram.hidesPhoneNumberInSettings,
             hiddenSettingsItems: swipeGram.hiddenSettingsItems.map { $0.rawValue },
-            blockedUserIds: swipeGram.blockedUserIds
+            blockedUserIds: swipeGram.blockedUserIds,
+            lowHeatMode: swipeGram.isLowHeatModeEnabled
         )
     }
 
@@ -232,6 +234,9 @@ enum SwipeGramBackup {
                 unique.append(id)
             }
             swipeGram.blockedUserIds = unique
+        }
+        if let value = settings.lowHeatMode {
+            swipeGram.isLowHeatModeEnabled = value
         }
     }
 
