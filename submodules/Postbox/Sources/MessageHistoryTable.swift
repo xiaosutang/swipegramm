@@ -3369,7 +3369,7 @@ final class MessageHistoryTable: Table {
                 continue
             }
             if let authorId = message.authorId ?? (peerId.namespace._internalGetInt32Value() == 0 ? peerId : nil), excludingAuthorIds.contains(authorId.toInt64()) {
-                result.append(index.id)
+                result.append(index.id.id)
             }
         }
         return result
